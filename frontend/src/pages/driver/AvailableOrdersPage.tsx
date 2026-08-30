@@ -2,7 +2,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { OrderStatus } from '@quickbite/shared';
 import { getAvailableOrders, updateOrderStatus } from '../../api/orders';
 import { StatusBadge } from '../../components/StatusBadge';
-import { Card, Button, Spinner, EmptyState } from '../../components/ui';
+import { Card, Button, Spinner, EmptyState, ErrorBanner } from '../../components/ui';
+import { ApiError } from '../../api/client';
 
 export function AvailableOrdersPage() {
   const queryClient = useQueryClient();
@@ -31,6 +32,13 @@ export function AvailableOrdersPage() {
   return (
     <div className="space-y-3">
       <h1 className="text-xl font-bold">Deliveries</h1>
+      {statusMutation.isError && (
+        <ErrorBanner
+          message={
+            statusMutation.error instanceof ApiError ? statusMutation.error.message : 'Could not update order'
+          }
+        />
+      )}
       {data.data.map((order) => (
         <Card key={order.id} className="p-4">
           <div className="flex items-center justify-between">

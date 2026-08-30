@@ -60,6 +60,7 @@ export interface Order {
   user_id: string;
   restaurant_id: string;
   status: OrderStatus;
+  driver_id: string | null;
   total_amount: number;
   delivery_fee: number;
   delivery_address: Address;

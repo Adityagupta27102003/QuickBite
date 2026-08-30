@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS orders (
   restaurant_id VARCHAR(100) NOT NULL,   -- Mongo ObjectId as string
   status VARCHAR(30) NOT NULL DEFAULT 'pending',
   -- pending | confirmed | preparing | ready | picked_up | delivered | cancelled
+  driver_id UUID,                        -- set when a driver picks up the order
   total_amount DECIMAL(10, 2) NOT NULL,
   delivery_fee DECIMAL(10, 2) DEFAULT 0,
   delivery_address JSONB NOT NULL,
@@ -62,3 +63,4 @@ CREATE TABLE IF NOT EXISTS order_items (
 CREATE INDEX idx_orders_user_id ON orders(user_id);
 CREATE INDEX idx_orders_status ON orders(status);
 CREATE INDEX idx_orders_restaurant_id ON orders(restaurant_id);
+CREATE INDEX idx_orders_driver_id ON orders(driver_id);

@@ -12,6 +12,7 @@ interface OrderRow {
   user_id: string;
   restaurant_id: string;
   status: string;
+  driver_id: string | null;
   total_amount: number;
   delivery_fee: number;
   delivery_address: unknown;
@@ -67,10 +68,6 @@ const STATUS_TOPIC: Partial<Record<OrderStatus, string>> = {
   [OrderStatus.CANCELLED]: KAFKA_TOPICS.ORDER_CANCELLED,
 };
 
-// Drivers aren't assigned to specific orders (no such column exists yet), so
-// visibility is scoped to orders already past kitchen prep as a stand-in guard.
-const DRIVER_VISIBLE_STATUSES: string[] = [OrderStatus.READY, OrderStatus.PICKED_UP, OrderStatus.DELIVERED];
-
 async function authorizeOrderAccess(
   order: OrderRow,
   user: JwtPayload
@@ -89,10 +86,16 @@ async function authorizeOrderAccess(
     return null;
   }
   if (user.role === UserRole.DRIVER) {
-    if (!DRIVER_VISIBLE_STATUSES.includes(order.status)) {
-      return { status: 403, message: 'This order is not yet available for delivery' };
+    // Unclaimed orders are visible to any driver deciding whether to pick them
+    // up; once claimed, only the assigned driver can see/act on it further.
+    if (order.status === OrderStatus.READY) return null;
+    if (
+      (order.status === OrderStatus.PICKED_UP || order.status === OrderStatus.DELIVERED) &&
+      order.driver_id === user.userId
+    ) {
+      return null;
     }
-    return null;
+    return { status: 403, message: 'This order is not available to you' };
   }
   return { status: 403, message: 'Forbidden' };
 }
@@ -271,20 +274,22 @@ export async function getAvailableOrders(req: AuthRequest, res: Response) {
     const { page, limit } = parsed.data;
     const offset = (page - 1) * limit;
 
-    // Covers both orders ready for pickup and orders already out for delivery,
-    // since there's no driver_id/assignment column to scope "my" deliveries yet.
-    const activeStatuses = [OrderStatus.READY, OrderStatus.PICKED_UP];
+    // Unclaimed orders ready for pickup (visible to every driver) plus this
+    // driver's own already-claimed deliveries still in progress.
     const [orders, countRows] = await Promise.all([
       query(
         `SELECT o.*, COALESCE(json_agg(oi.*) FILTER (WHERE oi.id IS NOT NULL), '[]') AS items
          FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id
-         WHERE o.status = ANY($1)
+         WHERE o.status = $1 OR (o.status = $2 AND o.driver_id = $3)
          GROUP BY o.id
          ORDER BY o.created_at ASC
-         LIMIT $2 OFFSET $3`,
-        [activeStatuses, limit, offset]
+         LIMIT $4 OFFSET $5`,
+        [OrderStatus.READY, OrderStatus.PICKED_UP, req.user!.userId, limit, offset]
       ),
-      query<{ count: string }>('SELECT COUNT(*) FROM orders WHERE status = ANY($1)', [activeStatuses]),
+      query<{ count: string }>(
+        'SELECT COUNT(*) FROM orders WHERE status = $1 OR (status = $2 AND driver_id = $3)',
+        [OrderStatus.READY, OrderStatus.PICKED_UP, req.user!.userId]
+      ),
     ]);
     const total = Number(countRows[0].count);
 
@@ -342,8 +347,24 @@ export async function updateOrderStatus(req: AuthRequest, res: Response) {
         return res.status(403).json(errorResponse('You do not own this restaurant'));
       }
     }
+    if (req.user!.role === UserRole.DRIVER && nextStatus === OrderStatus.DELIVERED && order.driver_id !== req.user!.userId) {
+      return res.status(403).json(errorResponse('Only the driver who picked up this order can mark it delivered'));
+    }
 
-    await query('UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2', [nextStatus, id]);
+    if (req.user!.role === UserRole.DRIVER && nextStatus === OrderStatus.PICKED_UP) {
+      // Atomic claim: the WHERE clause re-checks status='ready' so two drivers
+      // racing to pick up the same order can't both succeed.
+      const claimed = await query<{ id: string }>(
+        `UPDATE orders SET status = $1, driver_id = $2, updated_at = NOW()
+         WHERE id = $3 AND status = $4 RETURNING id`,
+        [nextStatus, req.user!.userId, id, OrderStatus.READY]
+      );
+      if (claimed.length === 0) {
+        return res.status(409).json(errorResponse('This order was already picked up by another driver'));
+      }
+    } else {
+      await query('UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2', [nextStatus, id]);
+    }
 
     const topic = STATUS_TOPIC[nextStatus];
     if (topic) {

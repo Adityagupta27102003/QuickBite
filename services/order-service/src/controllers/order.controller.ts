@@ -264,6 +264,37 @@ export async function getRestaurantOrders(req: AuthRequest, res: Response) {
   }
 }
 
+export async function getAvailableOrders(req: AuthRequest, res: Response) {
+  try {
+    const parsed = ListQuerySchema.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json(errorResponse(parsed.error.errors[0].message));
+    const { page, limit } = parsed.data;
+    const offset = (page - 1) * limit;
+
+    // Covers both orders ready for pickup and orders already out for delivery,
+    // since there's no driver_id/assignment column to scope "my" deliveries yet.
+    const activeStatuses = [OrderStatus.READY, OrderStatus.PICKED_UP];
+    const [orders, countRows] = await Promise.all([
+      query(
+        `SELECT o.*, COALESCE(json_agg(oi.*) FILTER (WHERE oi.id IS NOT NULL), '[]') AS items
+         FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id
+         WHERE o.status = ANY($1)
+         GROUP BY o.id
+         ORDER BY o.created_at ASC
+         LIMIT $2 OFFSET $3`,
+        [activeStatuses, limit, offset]
+      ),
+      query<{ count: string }>('SELECT COUNT(*) FROM orders WHERE status = ANY($1)', [activeStatuses]),
+    ]);
+    const total = Number(countRows[0].count);
+
+    return res.json(successResponse({ data: orders, total, page, limit, totalPages: Math.ceil(total / limit) }));
+  } catch (err) {
+    console.error('getAvailableOrders error:', err);
+    return res.status(500).json(errorResponse('Internal server error'));
+  }
+}
+
 export async function getOrder(req: AuthRequest, res: Response) {
   try {
     const { id } = req.params;

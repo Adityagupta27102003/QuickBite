@@ -1,0 +1,35 @@
+import { apiFetch } from './client';
+import { Address, OrderStatus } from '@quickbite/shared';
+import { Order, Paginated } from '../types';
+
+export interface PlaceOrderInput {
+  restaurantId: string;
+  items: { menuItemId: string; quantity: number }[];
+  deliveryAddress: Address;
+  paymentMethod?: 'cod' | 'card' | 'upi';
+  notes?: string;
+}
+
+export function placeOrder(input: PlaceOrderInput): Promise<{ id: string; status: OrderStatus; totalAmount: number }> {
+  return apiFetch('/orders', { method: 'POST', body: JSON.stringify(input) });
+}
+
+export function getMyOrders(page = 1, limit = 20): Promise<Paginated<Order>> {
+  return apiFetch(`/orders/my?page=${page}&limit=${limit}`);
+}
+
+export function getRestaurantOrders(restaurantId: string, page = 1, limit = 20): Promise<Paginated<Order>> {
+  return apiFetch(`/orders/restaurant/${restaurantId}?page=${page}&limit=${limit}`);
+}
+
+export function getAvailableOrders(page = 1, limit = 20): Promise<Paginated<Order>> {
+  return apiFetch(`/orders/available?page=${page}&limit=${limit}`);
+}
+
+export function getOrder(id: string): Promise<Order> {
+  return apiFetch(`/orders/${id}`);
+}
+
+export function updateOrderStatus(id: string, status: OrderStatus): Promise<null> {
+  return apiFetch(`/orders/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
+}

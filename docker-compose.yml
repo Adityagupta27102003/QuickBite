@@ -190,6 +190,20 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: http://localhost:3000/api/v1
+        VITE_WS_URL: ws://localhost:3000/ws
+    container_name: quickbite-frontend
+    ports:
+      - "8081:80"
+    depends_on:
+      - api-gateway
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   mongo_data:

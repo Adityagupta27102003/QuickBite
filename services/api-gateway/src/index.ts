@@ -35,22 +35,23 @@ app.use(morgan('combined'));
 
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 200,
+  max: 1000,
   standardHeaders: true,
   legacyHeaders: false,
   handler: (_req, res) =>
     res.status(429).json(errorResponse('Too many requests, please slow down')),
 });
-app.use(limiter);
 
 // ─── Proxy Routes ─────────────────────────────────────────────────
-// All traffic goes in via :3000 and gets forwarded to the right service
-app.use('/api/v1/auth', proxyTo(SERVICES.user));
-app.use('/api/v1/users', proxyTo(SERVICES.user));
-app.use('/api/v1/restaurants', proxyTo(SERVICES.restaurant));
-app.use('/api/v1/menus', proxyTo(SERVICES.restaurant));
-app.use('/api/v1/orders', proxyTo(SERVICES.order));
-app.use('/api/v1/notifications', proxyTo(SERVICES.notification));
+// Rate limiting applies only to the API, not to static asset serving -
+// a single restaurant browse page can need dozens of image requests, and
+// those shouldn't share a budget with (and starve) real API calls.
+app.use('/api/v1/auth', limiter, proxyTo(SERVICES.user));
+app.use('/api/v1/users', limiter, proxyTo(SERVICES.user));
+app.use('/api/v1/restaurants', limiter, proxyTo(SERVICES.restaurant));
+app.use('/api/v1/menus', limiter, proxyTo(SERVICES.restaurant));
+app.use('/api/v1/orders', limiter, proxyTo(SERVICES.order));
+app.use('/api/v1/notifications', limiter, proxyTo(SERVICES.notification));
 app.use('/uploads', proxyTo(SERVICES.restaurant));
 
 // ─── Health ───────────────────────────────────────────────────────

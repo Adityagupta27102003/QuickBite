@@ -122,6 +122,11 @@ export async function placeOrder(req: AuthRequest, res: Response) {
     const restaurant = await getRestaurant(restaurantId);
     if (!restaurant) return res.status(404).json(errorResponse('Restaurant not found'));
     if (!restaurant.isOpen) return res.status(409).json(errorResponse('Restaurant is currently closed'));
+    if (restaurant.address.city.trim().toLowerCase() !== deliveryAddress.city.trim().toLowerCase()) {
+      return res
+        .status(409)
+        .json(errorResponse(`This restaurant only delivers within ${restaurant.address.city}`));
+    }
 
     const menuItems = await getMenuItems(restaurantId);
     const menuById = new Map(menuItems.map((m) => [m._id, m]));

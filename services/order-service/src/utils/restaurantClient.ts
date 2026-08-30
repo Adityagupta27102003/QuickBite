@@ -6,6 +6,9 @@ export interface RestaurantSummary {
   isOpen: boolean;
   deliveryFee: number;
   minOrderAmount: number;
+  address: {
+    city: string;
+  };
 }
 
 export interface MenuItemSummary {

@@ -1,9 +1,10 @@
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Star, Clock, Plus } from 'lucide-react';
+import { Star, Clock, Plus, Soup } from 'lucide-react';
 import { getRestaurant, getMenu } from '../api/restaurants';
 import { useCartStore } from '../store/cartStore';
 import { Card, Button, Spinner, EmptyState } from '../components/ui';
+import { FoodPlaceholder, RestaurantHeroPlaceholder } from '../components/illustrations';
 import { assetUrl } from '../api/client';
 import { MenuItem } from '../types';
 
@@ -36,12 +37,14 @@ export function RestaurantDetailPage() {
 
   return (
     <div className="space-y-6">
-      {restaurant.images[0] && (
+      {restaurant.images[0] ? (
         <img
           src={assetUrl(restaurant.images[0])}
           alt=""
           className="h-40 w-full rounded-xl object-cover sm:h-56"
         />
+      ) : (
+        <RestaurantHeroPlaceholder className="h-40 w-full rounded-xl sm:h-56" />
       )}
       <div>
         <h1 className="text-2xl font-bold">{restaurant.name}</h1>
@@ -65,7 +68,7 @@ export function RestaurantDetailPage() {
         )}
       </div>
 
-      {Object.keys(grouped).length === 0 && <EmptyState title="No menu items yet" />}
+      {Object.keys(grouped).length === 0 && <EmptyState title="No menu items yet" icon={Soup} />}
 
       {Object.entries(grouped).map(([category, items]) => (
         <div key={category}>
@@ -74,12 +77,14 @@ export function RestaurantDetailPage() {
             {items.map((item) => (
               <Card key={item._id} className="flex items-center justify-between gap-3 p-4">
                 <div className="flex items-center gap-3">
-                  {item.imageUrl && (
+                  {item.imageUrl ? (
                     <img
                       src={assetUrl(item.imageUrl)}
                       alt=""
                       className="h-14 w-14 flex-shrink-0 rounded-lg object-cover"
                     />
+                  ) : (
+                    <FoodPlaceholder className="h-14 w-14 flex-shrink-0 rounded-lg" />
                   )}
                   <div>
                     <p className="font-medium">

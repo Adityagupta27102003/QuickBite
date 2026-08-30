@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { BellOff } from 'lucide-react';
 import { getNotifications, markNotificationRead } from '../api/notifications';
 import { Card, Spinner, EmptyState } from '../components/ui';
 
@@ -18,7 +19,7 @@ export function NotificationsPage() {
       </div>
     );
   }
-  if (!data || data.data.length === 0) return <EmptyState title="No notifications yet" />;
+  if (!data || data.data.length === 0) return <EmptyState title="No notifications yet" icon={BellOff} />;
 
   return (
     <div className="mx-auto max-w-lg space-y-2">

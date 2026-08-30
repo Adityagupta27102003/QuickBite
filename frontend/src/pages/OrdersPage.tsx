@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { Receipt } from 'lucide-react';
 import { getMyOrders } from '../api/orders';
 import { StatusBadge } from '../components/StatusBadge';
 import { Card, Spinner, EmptyState } from '../components/ui';
@@ -15,7 +16,9 @@ export function OrdersPage() {
     );
   }
   if (!data || data.data.length === 0) {
-    return <EmptyState title="No orders yet" subtitle="Place your first order from a restaurant" />;
+    return (
+      <EmptyState title="No orders yet" subtitle="Place your first order from a restaurant" icon={Receipt} />
+    );
   }
 
   return (

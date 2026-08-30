@@ -7,6 +7,7 @@ import { register } from '../api/auth';
 import { useAuthStore } from '../store/authStore';
 import { ApiError } from '../api/client';
 import { Button, Input, Field, Card, Select, ErrorBanner } from '../components/ui';
+import { AuthHeroPanel } from '../components/illustrations';
 
 export function RegisterPage() {
   const [name, setName] = useState('');
@@ -25,61 +26,64 @@ export function RegisterPage() {
   });
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-neutral-50 px-4">
-      <Card className="w-full max-w-sm p-6">
-        <div className="mb-6 flex flex-col items-center gap-2">
-          <UtensilsCrossed className="h-8 w-8 text-brand-600" />
-          <h1 className="text-xl font-bold">Create your account</h1>
-        </div>
+    <div className="flex min-h-screen bg-neutral-50">
+      <AuthHeroPanel />
+      <div className="flex w-full items-center justify-center px-4 sm:w-1/2">
+        <Card className="w-full max-w-sm p-6">
+          <div className="mb-6 flex flex-col items-center gap-2">
+            <UtensilsCrossed className="h-8 w-8 text-brand-600" />
+            <h1 className="text-xl font-bold">Create your account</h1>
+          </div>
 
-        <form
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            mutation.mutate();
-          }}
-        >
-          <Field label="Name">
-            <Input required value={name} onChange={(e) => setName(e.target.value)} />
-          </Field>
-          <Field label="Email">
-            <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-          </Field>
-          <Field label="Password">
-            <Input
-              type="password"
-              required
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </Field>
-          <Field label="I am a">
-            <Select value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
-              <option value={UserRole.CUSTOMER}>Customer</option>
-              <option value={UserRole.RESTAURANT_OWNER}>Restaurant Owner</option>
-              <option value={UserRole.DRIVER}>Driver</option>
-            </Select>
-          </Field>
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              mutation.mutate();
+            }}
+          >
+            <Field label="Name">
+              <Input required value={name} onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <Field label="Email">
+              <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            </Field>
+            <Field label="Password">
+              <Input
+                type="password"
+                required
+                minLength={8}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </Field>
+            <Field label="I am a">
+              <Select value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
+                <option value={UserRole.CUSTOMER}>Customer</option>
+                <option value={UserRole.RESTAURANT_OWNER}>Restaurant Owner</option>
+                <option value={UserRole.DRIVER}>Driver</option>
+              </Select>
+            </Field>
 
-          {mutation.isError && (
-            <ErrorBanner
-              message={mutation.error instanceof ApiError ? mutation.error.message : 'Registration failed'}
-            />
-          )}
+            {mutation.isError && (
+              <ErrorBanner
+                message={mutation.error instanceof ApiError ? mutation.error.message : 'Registration failed'}
+              />
+            )}
 
-          <Button type="submit" className="w-full" loading={mutation.isPending}>
-            Sign up
-          </Button>
-        </form>
+            <Button type="submit" className="w-full" loading={mutation.isPending}>
+              Sign up
+            </Button>
+          </form>
 
-        <p className="mt-4 text-center text-sm text-neutral-500">
-          Already have an account?{' '}
-          <Link to="/login" className="font-medium text-brand-600 hover:underline">
-            Log in
-          </Link>
-        </p>
-      </Card>
+          <p className="mt-4 text-center text-sm text-neutral-500">
+            Already have an account?{' '}
+            <Link to="/login" className="font-medium text-brand-600 hover:underline">
+              Log in
+            </Link>
+          </p>
+        </Card>
+      </div>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2, Soup } from 'lucide-react';
 import { getMenu, addMenuItem, deleteMenuItem, updateMenuItem, uploadMenuItemImage } from '../../api/restaurants';
 import { Button, Input, Field, Card, Spinner, EmptyState, ErrorBanner, ImageUpload } from '../../components/ui';
 import { ApiError, assetUrl } from '../../api/client';
@@ -91,7 +91,7 @@ export function RestaurantMenuPage() {
           <Spinner />
         </div>
       )}
-      {menu && menu.length === 0 && <EmptyState title="No menu items yet" />}
+      {menu && menu.length === 0 && <EmptyState title="No menu items yet" icon={Soup} />}
 
       <div className="space-y-2">
         {menu?.map((item) => (

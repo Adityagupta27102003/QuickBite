@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
-import { Minus, Plus, Trash2 } from 'lucide-react';
+import { Minus, Plus, Trash2, ShoppingCart } from 'lucide-react';
 import { useCartStore } from '../store/cartStore';
 import { placeOrder } from '../api/orders';
 import { Button, Input, Field, Card, ErrorBanner, EmptyState } from '../components/ui';
@@ -33,7 +33,13 @@ export function CartPage() {
   });
 
   if (items.length === 0) {
-    return <EmptyState title="Your cart is empty" subtitle="Add items from a restaurant to get started" />;
+    return (
+      <EmptyState
+        title="Your cart is empty"
+        subtitle="Add items from a restaurant to get started"
+        icon={ShoppingCart}
+      />
+    );
   }
 
   return (

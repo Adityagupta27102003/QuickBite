@@ -1,4 +1,5 @@
 import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Bike } from 'lucide-react';
 import { OrderStatus } from '@quickbite/shared';
 import { getAvailableOrders, updateOrderStatus } from '../../api/orders';
 import { getRestaurant } from '../../api/restaurants';
@@ -77,7 +78,13 @@ export function AvailableOrdersPage() {
     );
   }
   if (orders.length === 0) {
-    return <EmptyState title="No deliveries right now" subtitle="Orders ready for pickup will show up here" />;
+    return (
+      <EmptyState
+        title="No deliveries right now"
+        subtitle="Orders ready for pickup will show up here"
+        icon={Bike}
+      />
+    );
   }
 
   // A driver can carry several deliveries at once - these are kept in two

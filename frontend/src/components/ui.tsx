@@ -7,7 +7,8 @@ import {
   TextareaHTMLAttributes,
   useId,
 } from 'react';
-import { Loader2, Image as ImageIcon } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import { IconBlob, FoodPlaceholder, IconComponent } from './illustrations';
 
 export function Button({
   variant = 'primary',
@@ -85,11 +86,22 @@ export function Spinner({ className = '' }: { className?: string }) {
   return <Loader2 className={`h-6 w-6 animate-spin text-brand-600 ${className}`} />;
 }
 
-export function EmptyState({ title, subtitle }: { title: string; subtitle?: string }) {
+export function EmptyState({
+  title,
+  subtitle,
+  icon,
+}: {
+  title: string;
+  subtitle?: string;
+  icon?: IconComponent;
+}) {
   return (
-    <div className="flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-neutral-300 py-16 text-center">
-      <p className="text-sm font-medium text-neutral-600">{title}</p>
-      {subtitle && <p className="text-sm text-neutral-400">{subtitle}</p>}
+    <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-neutral-300 py-16 text-center">
+      {icon && <IconBlob icon={icon} />}
+      <div>
+        <p className="text-sm font-medium text-neutral-600">{title}</p>
+        {subtitle && <p className="mt-1 text-sm text-neutral-400">{subtitle}</p>}
+      </div>
     </div>
   );
 }
@@ -120,12 +132,7 @@ export function ImageUpload({
           className="rounded-lg object-cover"
         />
       ) : (
-        <div
-          style={{ width: size, height: size }}
-          className="flex items-center justify-center rounded-lg bg-neutral-100 text-neutral-400"
-        >
-          <ImageIcon className="h-5 w-5" />
-        </div>
+        <FoodPlaceholder className="rounded-lg" style={{ width: size, height: size }} />
       )}
       <label htmlFor={inputId} className="cursor-pointer text-sm font-medium text-brand-600 hover:underline">
         {uploading ? 'Uploading…' : imageUrl ? 'Change photo' : 'Add photo'}

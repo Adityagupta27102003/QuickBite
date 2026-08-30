@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Search, Star, Clock, UtensilsCrossed } from 'lucide-react';
+import { Search, Star, Clock, SearchX } from 'lucide-react';
 import { listRestaurants } from '../api/restaurants';
 import { Input, Card, Spinner, EmptyState, ErrorBanner } from '../components/ui';
+import { FoodPlaceholder } from '../components/illustrations';
 import { ApiError, assetUrl } from '../api/client';
 
 export function RestaurantsPage() {
@@ -39,20 +40,18 @@ export function RestaurantsPage() {
         <ErrorBanner message={error instanceof ApiError ? error.message : 'Failed to load restaurants'} />
       )}
       {data && data.data.length === 0 && (
-        <EmptyState title="No restaurants found" subtitle="Try a different search or city" />
+        <EmptyState title="No restaurants found" subtitle="Try a different search or city" icon={SearchX} />
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {data?.data.map((r) => (
           <Link key={r._id} to={`/restaurants/${r._id}`}>
             <Card className="h-full overflow-hidden transition-shadow hover:shadow-md">
-              <div className="h-32 w-full bg-neutral-100">
+              <div className="h-32 w-full">
                 {r.images[0] ? (
                   <img src={assetUrl(r.images[0])} alt="" className="h-full w-full object-cover" />
                 ) : (
-                  <div className="flex h-full w-full items-center justify-center text-neutral-300">
-                    <UtensilsCrossed className="h-8 w-8" />
-                  </div>
+                  <FoodPlaceholder className="h-full w-full" />
                 )}
               </div>
               <div className="p-4">

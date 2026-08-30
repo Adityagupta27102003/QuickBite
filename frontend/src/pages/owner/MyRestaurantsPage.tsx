@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Plus, ChefHat } from 'lucide-react';
 import { getMyRestaurants, uploadRestaurantImage } from '../../api/restaurants';
 import { assetUrl } from '../../api/client';
 import { Card, Button, Spinner, EmptyState, ImageUpload } from '../../components/ui';
@@ -37,7 +37,9 @@ export function MyRestaurantsPage() {
         </Link>
       </div>
 
-      {(!data || data.length === 0) && <EmptyState title="You don't have any restaurants yet" />}
+      {(!data || data.length === 0) && (
+        <EmptyState title="You don't have any restaurants yet" icon={ChefHat} />
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         {data?.map((r) => (

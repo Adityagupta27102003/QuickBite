@@ -1,5 +1,6 @@
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { ClipboardList } from 'lucide-react';
 import { OrderStatus } from '@quickbite/shared';
 import { getRestaurantOrders, updateOrderStatus } from '../../api/orders';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -32,7 +33,7 @@ export function RestaurantOrdersPage() {
       </div>
     );
   }
-  if (!data || data.data.length === 0) return <EmptyState title="No orders yet" />;
+  if (!data || data.data.length === 0) return <EmptyState title="No orders yet" icon={ClipboardList} />;
 
   return (
     <div className="space-y-3">

@@ -1,4 +1,8 @@
-import { Pool } from 'pg';
+import { Pool, types } from 'pg';
+
+// pg returns NUMERIC/DECIMAL columns as strings by default to avoid precision
+// loss; lat/lng should come back as real numbers in API responses.
+types.setTypeParser(1700, (val: string) => parseFloat(val));
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,

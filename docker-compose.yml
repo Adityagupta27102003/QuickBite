@@ -105,7 +105,8 @@ services:
     depends_on:
       - user-service
       - restaurant-service
-      # order-service and notification-service added back to depends_on once they're built
+      - order-service
+      # notification-service added back to depends_on once it's built
     restart: unless-stopped
 
   user-service:
@@ -150,18 +151,24 @@ services:
 
   order-service:
     build:
-      context: ./services/order-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: services/order-service/Dockerfile
     container_name: quickbite-order
     ports:
       - "3003:3003"
     env_file:
       - ./services/order-service/.env
+    environment:
+      DATABASE_URL: postgresql://quickbite:quickbite123@postgres:5432/order_service_db
+      KAFKA_BROKERS: kafka:29092
+      RESTAURANT_SERVICE_URL: http://restaurant-service:3002
     depends_on:
       postgres:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      restaurant-service:
+        condition: service_started
     restart: unless-stopped
 
   notification-service:

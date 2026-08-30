@@ -1,0 +1,342 @@
+import { Response } from 'express';
+import { z } from 'zod';
+import { query, getClient } from '../config/db';
+import { publishEvent } from '../config/kafka';
+import { getRestaurant, getMenuItems } from '../utils/restaurantClient';
+import { getAllowedRoles } from '../utils/stateMachine';
+import { successResponse, errorResponse, OrderStatus, UserRole, KAFKA_TOPICS, JwtPayload } from '@quickbite/shared';
+import { AuthRequest } from '../middleware/auth.middleware';
+
+interface OrderRow {
+  id: string;
+  user_id: string;
+  restaurant_id: string;
+  status: string;
+  total_amount: number;
+  delivery_fee: number;
+  delivery_address: unknown;
+  payment_status: string;
+  payment_method: string;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+// ─── Validation Schemas ───────────────────────────────────────────
+
+const AddressSchema = z.object({
+  street: z.string().min(1),
+  city: z.string().min(1),
+  state: z.string().optional(),
+  pincode: z.string().min(1),
+  lat: z.number().optional(),
+  lng: z.number().optional(),
+});
+
+const PlaceOrderSchema = z.object({
+  restaurantId: z.string().min(1),
+  items: z
+    .array(
+      z.object({
+        menuItemId: z.string().min(1),
+        quantity: z.number().int().positive(),
+        customizations: z.record(z.unknown()).optional(),
+      })
+    )
+    .min(1),
+  deliveryAddress: AddressSchema,
+  paymentMethod: z.enum(['cod', 'card', 'upi']).optional().default('cod'),
+  notes: z.string().max(500).optional(),
+});
+
+const ListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).optional().default(1),
+  limit: z.coerce.number().int().min(1).max(50).optional().default(20),
+});
+
+const UpdateStatusSchema = z.object({
+  status: z.nativeEnum(OrderStatus),
+});
+
+const STATUS_TOPIC: Partial<Record<OrderStatus, string>> = {
+  [OrderStatus.CONFIRMED]: KAFKA_TOPICS.ORDER_CONFIRMED,
+  [OrderStatus.PREPARING]: KAFKA_TOPICS.ORDER_PREPARING,
+  [OrderStatus.READY]: KAFKA_TOPICS.ORDER_READY,
+  [OrderStatus.PICKED_UP]: KAFKA_TOPICS.ORDER_PICKED_UP,
+  [OrderStatus.DELIVERED]: KAFKA_TOPICS.ORDER_DELIVERED,
+  [OrderStatus.CANCELLED]: KAFKA_TOPICS.ORDER_CANCELLED,
+};
+
+// Drivers aren't assigned to specific orders (no such column exists yet), so
+// visibility is scoped to orders already past kitchen prep as a stand-in guard.
+const DRIVER_VISIBLE_STATUSES: string[] = [OrderStatus.READY, OrderStatus.PICKED_UP, OrderStatus.DELIVERED];
+
+async function authorizeOrderAccess(
+  order: OrderRow,
+  user: JwtPayload
+): Promise<{ status: number; message: string } | null> {
+  if (user.role === UserRole.CUSTOMER) {
+    if (order.user_id !== user.userId) {
+      return { status: 403, message: 'You do not have access to this order' };
+    }
+    return null;
+  }
+  if (user.role === UserRole.RESTAURANT_OWNER) {
+    const restaurant = await getRestaurant(order.restaurant_id);
+    if (!restaurant || restaurant.ownerId !== user.userId) {
+      return { status: 403, message: 'You do not have access to this order' };
+    }
+    return null;
+  }
+  if (user.role === UserRole.DRIVER) {
+    if (!DRIVER_VISIBLE_STATUSES.includes(order.status)) {
+      return { status: 403, message: 'This order is not yet available for delivery' };
+    }
+    return null;
+  }
+  return { status: 403, message: 'Forbidden' };
+}
+
+function withItemsQuery(whereClause: string): string {
+  return `SELECT o.*, COALESCE(json_agg(oi.*) FILTER (WHERE oi.id IS NOT NULL), '[]') AS items
+          FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id
+          WHERE ${whereClause}
+          GROUP BY o.id
+          ORDER BY o.created_at DESC
+          LIMIT $2 OFFSET $3`;
+}
+
+// ─── Controllers ──────────────────────────────────────────────────
+
+export async function placeOrder(req: AuthRequest, res: Response) {
+  try {
+    const parsed = PlaceOrderSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json(errorResponse(parsed.error.errors[0].message));
+    }
+    const { restaurantId, items, deliveryAddress, paymentMethod, notes } = parsed.data;
+
+    const restaurant = await getRestaurant(restaurantId);
+    if (!restaurant) return res.status(404).json(errorResponse('Restaurant not found'));
+    if (!restaurant.isOpen) return res.status(409).json(errorResponse('Restaurant is currently closed'));
+
+    const menuItems = await getMenuItems(restaurantId);
+    const menuById = new Map(menuItems.map((m) => [m._id, m]));
+
+    const orderItems: {
+      menuItemId: string;
+      name: string;
+      price: number;
+      quantity: number;
+      customizations?: unknown;
+    }[] = [];
+    let subtotal = 0;
+
+    for (const item of items) {
+      const menuItem = menuById.get(item.menuItemId);
+      if (!menuItem) {
+        return res.status(400).json(errorResponse(`Menu item ${item.menuItemId} not found on this restaurant`));
+      }
+      if (!menuItem.isAvailable) {
+        return res.status(409).json(errorResponse(`${menuItem.name} is currently unavailable`));
+      }
+      subtotal += menuItem.price * item.quantity;
+      orderItems.push({
+        menuItemId: item.menuItemId,
+        name: menuItem.name,
+        price: menuItem.price,
+        quantity: item.quantity,
+        customizations: item.customizations,
+      });
+    }
+
+    if (subtotal < restaurant.minOrderAmount) {
+      return res.status(409).json(errorResponse(`Minimum order amount is ${restaurant.minOrderAmount}`));
+    }
+
+    const totalAmount = subtotal + restaurant.deliveryFee;
+    const client = await getClient();
+    try {
+      await client.query('BEGIN');
+      const orderResult = await client.query<{ id: string }>(
+        `INSERT INTO orders (user_id, restaurant_id, status, total_amount, delivery_fee, delivery_address, payment_method, notes)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+        [
+          req.user!.userId,
+          restaurantId,
+          OrderStatus.PENDING,
+          totalAmount,
+          restaurant.deliveryFee,
+          JSON.stringify(deliveryAddress),
+          paymentMethod,
+          notes ?? null,
+        ]
+      );
+      const orderId = orderResult.rows[0].id;
+
+      for (const item of orderItems) {
+        await client.query(
+          `INSERT INTO order_items (order_id, menu_item_id, name, price, quantity, customizations)
+           VALUES ($1,$2,$3,$4,$5,$6)`,
+          [
+            orderId,
+            item.menuItemId,
+            item.name,
+            item.price,
+            item.quantity,
+            item.customizations ? JSON.stringify(item.customizations) : null,
+          ]
+        );
+      }
+
+      await client.query('COMMIT');
+
+      const event = {
+        orderId,
+        userId: req.user!.userId,
+        restaurantId,
+        items: orderItems.map(({ menuItemId, name, quantity, price }) => ({ menuItemId, name, quantity, price })),
+        totalAmount,
+        deliveryAddress,
+        timestamp: new Date().toISOString(),
+      };
+      publishEvent(KAFKA_TOPICS.ORDER_PLACED, event).catch((err) => console.error('Kafka publish error:', err));
+
+      return res
+        .status(201)
+        .json(successResponse({ id: orderId, status: OrderStatus.PENDING, totalAmount, items: orderItems }, 'Order placed successfully'));
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  } catch (err) {
+    console.error('placeOrder error:', err);
+    return res.status(500).json(errorResponse('Internal server error'));
+  }
+}
+
+export async function getMyOrders(req: AuthRequest, res: Response) {
+  try {
+    const parsed = ListQuerySchema.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json(errorResponse(parsed.error.errors[0].message));
+    const { page, limit } = parsed.data;
+    const offset = (page - 1) * limit;
+
+    const [orders, countRows] = await Promise.all([
+      query(withItemsQuery('o.user_id = $1'), [req.user!.userId, limit, offset]),
+      query<{ count: string }>('SELECT COUNT(*) FROM orders WHERE user_id = $1', [req.user!.userId]),
+    ]);
+    const total = Number(countRows[0].count);
+
+    return res.json(successResponse({ data: orders, total, page, limit, totalPages: Math.ceil(total / limit) }));
+  } catch (err) {
+    console.error('getMyOrders error:', err);
+    return res.status(500).json(errorResponse('Internal server error'));
+  }
+}
+
+export async function getRestaurantOrders(req: AuthRequest, res: Response) {
+  try {
+    const { restaurantId } = req.params;
+    const restaurant = await getRestaurant(restaurantId);
+    if (!restaurant) return res.status(404).json(errorResponse('Restaurant not found'));
+    if (restaurant.ownerId !== req.user!.userId) {
+      return res.status(403).json(errorResponse('You do not own this restaurant'));
+    }
+
+    const parsed = ListQuerySchema.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json(errorResponse(parsed.error.errors[0].message));
+    const { page, limit } = parsed.data;
+    const offset = (page - 1) * limit;
+
+    const [orders, countRows] = await Promise.all([
+      query(withItemsQuery('o.restaurant_id = $1'), [restaurantId, limit, offset]),
+      query<{ count: string }>('SELECT COUNT(*) FROM orders WHERE restaurant_id = $1', [restaurantId]),
+    ]);
+    const total = Number(countRows[0].count);
+
+    return res.json(successResponse({ data: orders, total, page, limit, totalPages: Math.ceil(total / limit) }));
+  } catch (err) {
+    console.error('getRestaurantOrders error:', err);
+    return res.status(500).json(errorResponse('Internal server error'));
+  }
+}
+
+export async function getOrder(req: AuthRequest, res: Response) {
+  try {
+    const { id } = req.params;
+    const orders = await query<OrderRow>(
+      `SELECT o.*, COALESCE(json_agg(oi.*) FILTER (WHERE oi.id IS NOT NULL), '[]') AS items
+       FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id
+       WHERE o.id = $1 GROUP BY o.id`,
+      [id]
+    );
+    if (orders.length === 0) return res.status(404).json(errorResponse('Order not found'));
+    const order = orders[0];
+
+    const authError = await authorizeOrderAccess(order, req.user!);
+    if (authError) return res.status(authError.status).json(errorResponse(authError.message));
+
+    return res.json(successResponse(order));
+  } catch (err) {
+    console.error('getOrder error:', err);
+    return res.status(500).json(errorResponse('Internal server error'));
+  }
+}
+
+export async function updateOrderStatus(req: AuthRequest, res: Response) {
+  try {
+    const { id } = req.params;
+    const parsed = UpdateStatusSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json(errorResponse(parsed.error.errors[0].message));
+    const { status: nextStatus } = parsed.data;
+
+    const orders = await query<OrderRow>('SELECT * FROM orders WHERE id = $1', [id]);
+    if (orders.length === 0) return res.status(404).json(errorResponse('Order not found'));
+    const order = orders[0];
+
+    const allowedRoles = getAllowedRoles(order.status as OrderStatus, nextStatus);
+    if (!allowedRoles || !allowedRoles.includes(req.user!.role)) {
+      return res.status(409).json(errorResponse(`Cannot transition order from ${order.status} to ${nextStatus}`));
+    }
+
+    if (req.user!.role === UserRole.CUSTOMER && order.user_id !== req.user!.userId) {
+      return res.status(403).json(errorResponse('You do not have access to this order'));
+    }
+    if (req.user!.role === UserRole.RESTAURANT_OWNER) {
+      const restaurant = await getRestaurant(order.restaurant_id);
+      if (!restaurant || restaurant.ownerId !== req.user!.userId) {
+        return res.status(403).json(errorResponse('You do not own this restaurant'));
+      }
+    }
+
+    await query('UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2', [nextStatus, id]);
+
+    const topic = STATUS_TOPIC[nextStatus];
+    if (topic) {
+      const event = {
+        orderId: id,
+        userId: order.user_id,
+        restaurantId: order.restaurant_id,
+        status: nextStatus,
+        timestamp: new Date().toISOString(),
+      };
+      publishEvent(topic, event).catch((err) => console.error('Kafka publish error:', err));
+      publishEvent(KAFKA_TOPICS.NOTIFICATION_SEND, {
+        userId: order.user_id,
+        type: 'order_update',
+        title: 'Order update',
+        message: `Your order is now ${nextStatus}`,
+        metadata: { orderId: id, status: nextStatus },
+        timestamp: new Date().toISOString(),
+      }).catch((err) => console.error('Kafka publish error:', err));
+    }
+
+    return res.json(successResponse(null, `Order status updated to ${nextStatus}`));
+  } catch (err) {
+    console.error('updateOrderStatus error:', err);
+    return res.status(500).json(errorResponse('Internal server error'));
+  }
+}

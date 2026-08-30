@@ -5,6 +5,7 @@ import cors from 'cors';
 import morgan from 'morgan';
 import proxy from 'express-http-proxy';
 import rateLimit from 'express-rate-limit';
+import httpProxy from 'http-proxy';
 import { errorResponse } from '@quickbite/shared';
 
 const app = express();
@@ -65,7 +66,19 @@ app.use((_req, res) => {
   res.status(404).json(errorResponse('Route not found'));
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`🚀 API Gateway running on port ${PORT}`);
   console.log(`   → Routing to services:`, SERVICES);
+});
+
+// express-http-proxy is HTTP-only and can't forward WebSocket upgrades, so
+// notification-service's /ws endpoint is relayed separately at the raw
+// http.Server level using http-proxy, which does support ws.
+const wsProxy = httpProxy.createProxyServer({ target: SERVICES.notification, ws: true });
+server.on('upgrade', (req, socket, head) => {
+  if (req.url?.startsWith('/ws')) {
+    wsProxy.ws(req, socket, head);
+  } else {
+    socket.destroy();
+  }
 });

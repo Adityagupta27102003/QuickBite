@@ -106,7 +106,7 @@ services:
       - user-service
       - restaurant-service
       - order-service
-      # notification-service added back to depends_on once it's built
+      - notification-service
     restart: unless-stopped
 
   user-service:
@@ -173,13 +173,16 @@ services:
 
   notification-service:
     build:
-      context: ./services/notification-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: services/notification-service/Dockerfile
     container_name: quickbite-notification
     ports:
       - "3004:3004"
     env_file:
       - ./services/notification-service/.env
+    environment:
+      REDIS_URL: redis://:quickbite123@redis:6379
+      KAFKA_BROKERS: kafka:29092
     depends_on:
       kafka:
         condition: service_healthy

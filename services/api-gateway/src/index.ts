@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import express from 'express';
+import express, { Request } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
 import morgan from 'morgan';
@@ -18,6 +18,15 @@ const SERVICES = {
   notification: process.env.NOTIFICATION_SERVICE_URL || 'http://localhost:3004',
 };
 
+// express-http-proxy's default path resolver uses req.url, which Express has
+// already stripped of the app.use() mount prefix by the time it gets here.
+// Downstream services expect the full /api/v1/... path, so preserve it.
+function proxyTo(target: string) {
+  return proxy(target, {
+    proxyReqPathResolver: (req: Request) => req.originalUrl,
+  });
+}
+
 // ─── Middleware ───────────────────────────────────────────────────
 app.use(helmet());
 app.use(cors());
@@ -35,12 +44,12 @@ app.use(limiter);
 
 // ─── Proxy Routes ─────────────────────────────────────────────────
 // All traffic goes in via :3000 and gets forwarded to the right service
-app.use('/api/v1/auth', proxy(SERVICES.user));
-app.use('/api/v1/users', proxy(SERVICES.user));
-app.use('/api/v1/restaurants', proxy(SERVICES.restaurant));
-app.use('/api/v1/menus', proxy(SERVICES.restaurant));
-app.use('/api/v1/orders', proxy(SERVICES.order));
-app.use('/api/v1/notifications', proxy(SERVICES.notification));
+app.use('/api/v1/auth', proxyTo(SERVICES.user));
+app.use('/api/v1/users', proxyTo(SERVICES.user));
+app.use('/api/v1/restaurants', proxyTo(SERVICES.restaurant));
+app.use('/api/v1/menus', proxyTo(SERVICES.restaurant));
+app.use('/api/v1/orders', proxyTo(SERVICES.order));
+app.use('/api/v1/notifications', proxyTo(SERVICES.notification));
 
 // ─── Health ───────────────────────────────────────────────────────
 app.get('/health', (_req, res) => {

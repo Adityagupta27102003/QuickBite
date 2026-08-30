@@ -4,3 +4,10 @@ dist/
 *.log
 .DS_Store
 coverage/
+.claude/
+
+# Local-machine TLS-interception certs (e.g. antivirus HTTPS scanning) for Docker builds.
+# Not portable across machines/servers — see docker/ca-certs/README.md
+docker/ca-certs/*
+!docker/ca-certs/.gitkeep
+!docker/ca-certs/README.md

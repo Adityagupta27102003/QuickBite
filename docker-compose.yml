@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   # ─── Infrastructure ───────────────────────────────────────────────
 
@@ -97,8 +95,8 @@ services:
 
   api-gateway:
     build:
-      context: ./services/api-gateway
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: services/api-gateway/Dockerfile
     container_name: quickbite-gateway
     ports:
       - "3000:3000"
@@ -107,18 +105,23 @@ services:
     depends_on:
       - user-service
       - restaurant-service
-      - order-service
+      # order-service and notification-service added back to depends_on once they're built
     restart: unless-stopped
 
   user-service:
     build:
-      context: ./services/user-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: services/user-service/Dockerfile
     container_name: quickbite-user
     ports:
       - "3001:3001"
     env_file:
       - ./services/user-service/.env
+    environment:
+      # .env has localhost, for running `npm run dev` on the host; inside the
+      # Docker network, services must be reached by their compose service name.
+      DATABASE_URL: postgresql://quickbite:quickbite123@postgres:5432/user_service_db
+      REDIS_URL: redis://:quickbite123@redis:6379
     depends_on:
       postgres:
         condition: service_healthy
@@ -128,13 +131,16 @@ services:
 
   restaurant-service:
     build:
-      context: ./services/restaurant-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: services/restaurant-service/Dockerfile
     container_name: quickbite-restaurant
     ports:
       - "3002:3002"
     env_file:
       - ./services/restaurant-service/.env
+    environment:
+      MONGODB_URI: mongodb://quickbite:quickbite123@mongodb:27017/restaurant_service_db?authSource=admin
+      REDIS_URL: redis://:quickbite123@redis:6379
     depends_on:
       mongodb:
         condition: service_healthy

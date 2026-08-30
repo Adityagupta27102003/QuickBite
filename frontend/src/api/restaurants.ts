@@ -1,4 +1,4 @@
-import { apiFetch } from './client';
+import { apiFetch, apiUpload } from './client';
 import { Address } from '@quickbite/shared';
 import { Restaurant, MenuItem, Paginated } from '../types';
 
@@ -78,4 +78,16 @@ export function updateMenuItem(
 
 export function deleteMenuItem(restaurantId: string, itemId: string): Promise<null> {
   return apiFetch(`/menus/${restaurantId}/${itemId}`, { method: 'DELETE' });
+}
+
+export function uploadRestaurantImage(id: string, file: File): Promise<Restaurant> {
+  const formData = new FormData();
+  formData.append('image', file);
+  return apiUpload(`/restaurants/${id}/image`, formData);
+}
+
+export function uploadMenuItemImage(restaurantId: string, itemId: string, file: File): Promise<MenuItem> {
+  const formData = new FormData();
+  formData.append('image', file);
+  return apiUpload(`/menus/${restaurantId}/${itemId}/image`, formData);
 }

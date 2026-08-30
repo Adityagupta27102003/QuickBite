@@ -4,6 +4,7 @@ import { Star, Clock, Plus } from 'lucide-react';
 import { getRestaurant, getMenu } from '../api/restaurants';
 import { useCartStore } from '../store/cartStore';
 import { Card, Button, Spinner, EmptyState } from '../components/ui';
+import { assetUrl } from '../api/client';
 import { MenuItem } from '../types';
 
 export function RestaurantDetailPage() {
@@ -35,6 +36,13 @@ export function RestaurantDetailPage() {
 
   return (
     <div className="space-y-6">
+      {restaurant.images[0] && (
+        <img
+          src={assetUrl(restaurant.images[0])}
+          alt=""
+          className="h-40 w-full rounded-xl object-cover sm:h-56"
+        />
+      )}
       <div>
         <h1 className="text-2xl font-bold">{restaurant.name}</h1>
         <p className="text-neutral-500">
@@ -64,16 +72,25 @@ export function RestaurantDetailPage() {
           <h2 className="mb-2 text-lg font-semibold">{category}</h2>
           <div className="space-y-2">
             {items.map((item) => (
-              <Card key={item._id} className="flex items-center justify-between p-4">
-                <div>
-                  <p className="font-medium">
-                    <span
-                      className={`mr-2 inline-block h-2.5 w-2.5 rounded-sm ${item.isVeg ? 'bg-green-500' : 'bg-red-500'}`}
+              <Card key={item._id} className="flex items-center justify-between gap-3 p-4">
+                <div className="flex items-center gap-3">
+                  {item.imageUrl && (
+                    <img
+                      src={assetUrl(item.imageUrl)}
+                      alt=""
+                      className="h-14 w-14 flex-shrink-0 rounded-lg object-cover"
                     />
-                    {item.name}
-                  </p>
-                  {item.description && <p className="text-sm text-neutral-500">{item.description}</p>}
-                  <p className="mt-1 text-sm font-medium text-neutral-700">₹{item.price}</p>
+                  )}
+                  <div>
+                    <p className="font-medium">
+                      <span
+                        className={`mr-2 inline-block h-2.5 w-2.5 rounded-sm ${item.isVeg ? 'bg-green-500' : 'bg-red-500'}`}
+                      />
+                      {item.name}
+                    </p>
+                    {item.description && <p className="text-sm text-neutral-500">{item.description}</p>}
+                    <p className="mt-1 text-sm font-medium text-neutral-700">₹{item.price}</p>
+                  </div>
                 </div>
                 <Button
                   variant="secondary"

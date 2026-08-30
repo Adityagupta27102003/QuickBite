@@ -1,6 +1,7 @@
 import { useAuthStore } from '../store/authStore';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL;
+const ASSET_ORIGIN = BASE_URL.replace(/\/api\/v1\/?$/, '');
 
 interface ApiResponse<T> {
   success: boolean;
@@ -15,6 +16,13 @@ export class ApiError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+// Uploaded images come back as gateway-relative paths (e.g. "/uploads/x.jpg");
+// this resolves them against the gateway's origin for use in <img src>.
+export function assetUrl(path?: string | null): string {
+  if (!path) return '';
+  return path.startsWith('http') ? path : `${ASSET_ORIGIN}${path}`;
 }
 
 let refreshPromise: Promise<boolean> | null = null;
@@ -38,15 +46,8 @@ async function refreshAccessToken(): Promise<boolean> {
   }
 }
 
-export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const doFetch = async (): Promise<Response> => {
-    const { accessToken } = useAuthStore.getState();
-    const headers = new Headers(options.headers);
-    headers.set('Content-Type', 'application/json');
-    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
-    return fetch(`${BASE_URL}${path}`, { ...options, headers });
-  };
-
+async function fetchWithAuthRetry(path: string, buildInit: () => RequestInit): Promise<Response> {
+  const doFetch = () => fetch(`${BASE_URL}${path}`, buildInit());
   let res = await doFetch();
 
   if (res.status === 401 && useAuthStore.getState().refreshToken) {
@@ -59,6 +60,10 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     if (refreshed) res = await doFetch();
   }
 
+  return res;
+}
+
+async function parseApiResponse<T>(res: Response): Promise<T> {
   const body: ApiResponse<T> = await res
     .json()
     .catch(() => ({ success: false, error: 'Invalid server response' }) as ApiResponse<T>);
@@ -68,4 +73,27 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   }
 
   return body.data as T;
+}
+
+export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const res = await fetchWithAuthRetry(path, () => {
+    const { accessToken } = useAuthStore.getState();
+    const headers = new Headers(options.headers);
+    headers.set('Content-Type', 'application/json');
+    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+    return { ...options, headers };
+  });
+  return parseApiResponse<T>(res);
+}
+
+// Separate from apiFetch because file uploads must NOT set Content-Type
+// themselves - the browser needs to set it (with the multipart boundary).
+export async function apiUpload<T>(path: string, formData: FormData): Promise<T> {
+  const res = await fetchWithAuthRetry(path, () => {
+    const { accessToken } = useAuthStore.getState();
+    const headers = new Headers();
+    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+    return { method: 'POST', headers, body: formData };
+  });
+  return parseApiResponse<T>(res);
 }

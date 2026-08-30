@@ -51,6 +51,7 @@ app.use('/api/v1/restaurants', proxyTo(SERVICES.restaurant));
 app.use('/api/v1/menus', proxyTo(SERVICES.restaurant));
 app.use('/api/v1/orders', proxyTo(SERVICES.order));
 app.use('/api/v1/notifications', proxyTo(SERVICES.notification));
+app.use('/uploads', proxyTo(SERVICES.restaurant));
 
 // ─── Health ───────────────────────────────────────────────────────
 app.get('/health', (_req, res) => {

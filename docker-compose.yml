@@ -142,6 +142,8 @@ services:
     environment:
       MONGODB_URI: mongodb://quickbite:quickbite123@mongodb:27017/restaurant_service_db?authSource=admin
       REDIS_URL: redis://:quickbite123@redis:6379
+    volumes:
+      - restaurant_uploads:/app/services/restaurant-service/uploads
     depends_on:
       mongodb:
         condition: service_healthy
@@ -208,3 +210,4 @@ volumes:
   postgres_data:
   mongo_data:
   redis_data:
+  restaurant_uploads:

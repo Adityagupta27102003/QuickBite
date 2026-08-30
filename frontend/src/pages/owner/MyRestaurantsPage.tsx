@@ -1,11 +1,21 @@
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
-import { getMyRestaurants } from '../../api/restaurants';
-import { Card, Button, Spinner, EmptyState } from '../../components/ui';
+import { getMyRestaurants, uploadRestaurantImage } from '../../api/restaurants';
+import { assetUrl } from '../../api/client';
+import { Card, Button, Spinner, EmptyState, ImageUpload } from '../../components/ui';
 
 export function MyRestaurantsPage() {
+  const queryClient = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ['restaurants', 'mine'], queryFn: getMyRestaurants });
+
+  const uploadMutation = useMutation({
+    mutationFn: ({ id, file }: { id: string; file: File }) => uploadRestaurantImage(id, file),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['restaurants', 'mine'] });
+      queryClient.invalidateQueries({ queryKey: ['restaurants'] });
+    },
+  });
 
   if (isLoading) {
     return (
@@ -45,6 +55,15 @@ export function MyRestaurantsPage() {
                 {r.isOpen ? 'Open' : 'Closed'}
               </span>
             </div>
+
+            <div className="mt-3">
+              <ImageUpload
+                imageUrl={assetUrl(r.images[0])}
+                uploading={uploadMutation.isPending && uploadMutation.variables?.id === r._id}
+                onUpload={(file) => uploadMutation.mutate({ id: r._id, file })}
+              />
+            </div>
+
             <div className="mt-3 flex gap-2">
               <Link to={`/owner/restaurants/${r._id}/menu`}>
                 <Button variant="secondary">Manage menu</Button>

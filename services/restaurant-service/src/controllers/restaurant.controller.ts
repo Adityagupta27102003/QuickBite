@@ -202,3 +202,22 @@ export async function deleteRestaurant(req: AuthRequest, res: Response) {
     return res.status(500).json(errorResponse('Internal server error'));
   }
 }
+
+export async function uploadRestaurantImage(req: AuthRequest, res: Response) {
+  try {
+    const { id } = req.params;
+    const owned = await getOwnedRestaurant(id, req.user!.userId);
+    if (!owned.ok) return res.status(owned.status).json(errorResponse(owned.message));
+
+    if (!req.file) return res.status(400).json(errorResponse('No image file provided'));
+
+    owned.restaurant.images = [`/uploads/${req.file.filename}`];
+    await owned.restaurant.save();
+
+    await Promise.all([redis.del(detailCacheKey(id)), bumpListVersion()]);
+    return res.json(successResponse(owned.restaurant, 'Image uploaded'));
+  } catch (err) {
+    console.error('uploadRestaurantImage error:', err);
+    return res.status(500).json(errorResponse('Internal server error'));
+  }
+}

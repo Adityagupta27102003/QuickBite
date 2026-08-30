@@ -5,8 +5,9 @@ import {
   ReactNode,
   SelectHTMLAttributes,
   TextareaHTMLAttributes,
+  useId,
 } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Image as ImageIcon } from 'lucide-react';
 
 export function Button({
   variant = 'primary',
@@ -95,4 +96,52 @@ export function EmptyState({ title, subtitle }: { title: string; subtitle?: stri
 
 export function ErrorBanner({ message }: { message: string }) {
   return <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{message}</div>;
+}
+
+export function ImageUpload({
+  imageUrl,
+  onUpload,
+  uploading = false,
+  size = 56,
+}: {
+  imageUrl?: string;
+  onUpload: (file: File) => void;
+  uploading?: boolean;
+  size?: number;
+}) {
+  const inputId = useId();
+  return (
+    <div className="flex items-center gap-3">
+      {imageUrl ? (
+        <img
+          src={imageUrl}
+          alt=""
+          style={{ width: size, height: size }}
+          className="rounded-lg object-cover"
+        />
+      ) : (
+        <div
+          style={{ width: size, height: size }}
+          className="flex items-center justify-center rounded-lg bg-neutral-100 text-neutral-400"
+        >
+          <ImageIcon className="h-5 w-5" />
+        </div>
+      )}
+      <label htmlFor={inputId} className="cursor-pointer text-sm font-medium text-brand-600 hover:underline">
+        {uploading ? 'Uploading…' : imageUrl ? 'Change photo' : 'Add photo'}
+      </label>
+      <input
+        id={inputId}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/gif"
+        className="hidden"
+        disabled={uploading}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) onUpload(file);
+          e.target.value = '';
+        }}
+      />
+    </div>
+  );
 }

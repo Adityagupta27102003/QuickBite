@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Search, Star, Clock } from 'lucide-react';
+import { Search, Star, Clock, UtensilsCrossed } from 'lucide-react';
 import { listRestaurants } from '../api/restaurants';
 import { Input, Card, Spinner, EmptyState, ErrorBanner } from '../components/ui';
-import { ApiError } from '../api/client';
+import { ApiError, assetUrl } from '../api/client';
 
 export function RestaurantsPage() {
   const [city, setCity] = useState('');
@@ -45,24 +45,35 @@ export function RestaurantsPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {data?.data.map((r) => (
           <Link key={r._id} to={`/restaurants/${r._id}`}>
-            <Card className="h-full p-4 transition-shadow hover:shadow-md">
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="font-semibold text-neutral-900">{r.name}</h3>
-                {!r.isOpen && (
-                  <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-500">Closed</span>
+            <Card className="h-full overflow-hidden transition-shadow hover:shadow-md">
+              <div className="h-32 w-full bg-neutral-100">
+                {r.images[0] ? (
+                  <img src={assetUrl(r.images[0])} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-neutral-300">
+                    <UtensilsCrossed className="h-8 w-8" />
+                  </div>
                 )}
               </div>
-              <p className="mt-1 text-sm text-neutral-500">{r.cuisine.join(', ')}</p>
-              <p className="text-sm text-neutral-400">{r.address.city}</p>
-              <div className="mt-3 flex items-center gap-4 text-sm text-neutral-600">
-                <span className="flex items-center gap-1">
-                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                  {r.rating.toFixed(1)}
-                </span>
-                <span className="flex items-center gap-1">
-                  <Clock className="h-3.5 w-3.5" />
-                  {r.avgPreparationTime} min
-                </span>
+              <div className="p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="font-semibold text-neutral-900">{r.name}</h3>
+                  {!r.isOpen && (
+                    <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-500">Closed</span>
+                  )}
+                </div>
+                <p className="mt-1 text-sm text-neutral-500">{r.cuisine.join(', ')}</p>
+                <p className="text-sm text-neutral-400">{r.address.city}</p>
+                <div className="mt-3 flex items-center gap-4 text-sm text-neutral-600">
+                  <span className="flex items-center gap-1">
+                    <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                    {r.rating.toFixed(1)}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Clock className="h-3.5 w-3.5" />
+                    {r.avgPreparationTime} min
+                  </span>
+                </div>
               </div>
             </Card>
           </Link>

@@ -1,21 +1,26 @@
 import 'dotenv/config';
-import express from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
 import routes from './routes';
 import { connectDB } from './config/db';
 import mongoose from './config/db';
 import redis from './config/redis';
+import { UPLOADS_DIR } from './config/uploads';
+import { errorResponse } from '@quickbite/shared';
 
 const app = express();
 const PORT = process.env.PORT || 3002;
 
 // ─── Middleware ───────────────────────────────────────────────────
-app.use(helmet());
+// Uploaded images are embedded cross-origin (frontend origin != gateway
+// origin), which helmet's default same-origin resource policy would block.
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors());
 app.use(express.json());
 
 // ─── Routes ───────────────────────────────────────────────────────
+app.use('/uploads', express.static(UPLOADS_DIR));
 app.use('/api/v1', routes);
 
 // ─── Health Check ─────────────────────────────────────────────────
@@ -28,6 +33,12 @@ app.get('/health', async (_req, res) => {
   } catch (err) {
     res.status(503).json({ status: 'error', error: String(err) });
   }
+});
+
+// ─── Error handler (e.g. multer file-type/size rejections) ────────
+app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  console.error('Request error:', err);
+  res.status(400).json(errorResponse(err.message || 'Request failed'));
 });
 
 // ─── Start ────────────────────────────────────────────────────────

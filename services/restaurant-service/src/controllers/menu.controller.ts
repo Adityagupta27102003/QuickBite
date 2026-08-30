@@ -141,3 +141,28 @@ export async function deleteMenuItem(req: AuthRequest, res: Response) {
     return res.status(500).json(errorResponse('Internal server error'));
   }
 }
+
+export async function uploadMenuItemImage(req: AuthRequest, res: Response) {
+  try {
+    const { restaurantId, itemId } = req.params;
+    const owned = await getOwnedRestaurant(restaurantId, req.user!.userId);
+    if (!owned.ok) return res.status(owned.status).json(errorResponse(owned.message));
+
+    if (!mongoose.isValidObjectId(itemId)) {
+      return res.status(404).json(errorResponse('Menu item not found'));
+    }
+    const item = await MenuItem.findOne({ _id: itemId, restaurantId });
+    if (!item) return res.status(404).json(errorResponse('Menu item not found'));
+
+    if (!req.file) return res.status(400).json(errorResponse('No image file provided'));
+
+    item.imageUrl = `/uploads/${req.file.filename}`;
+    await item.save();
+
+    await redis.del(menuCacheKey(restaurantId));
+    return res.json(successResponse(item, 'Image uploaded'));
+  } catch (err) {
+    console.error('uploadMenuItemImage error:', err);
+    return res.status(500).json(errorResponse('Internal server error'));
+  }
+}

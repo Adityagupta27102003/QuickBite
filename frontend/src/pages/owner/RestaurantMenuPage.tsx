@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
-import { getMenu, addMenuItem, deleteMenuItem, updateMenuItem } from '../../api/restaurants';
-import { Button, Input, Field, Card, Spinner, EmptyState, ErrorBanner } from '../../components/ui';
-import { ApiError } from '../../api/client';
+import { getMenu, addMenuItem, deleteMenuItem, updateMenuItem, uploadMenuItemImage } from '../../api/restaurants';
+import { Button, Input, Field, Card, Spinner, EmptyState, ErrorBanner, ImageUpload } from '../../components/ui';
+import { ApiError, assetUrl } from '../../api/client';
 
 export function RestaurantMenuPage() {
   const { id = '' } = useParams();
@@ -33,6 +33,11 @@ export function RestaurantMenuPage() {
 
   const deleteMutation = useMutation({
     mutationFn: (itemId: string) => deleteMenuItem(id, itemId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['menu', id] }),
+  });
+
+  const uploadMutation = useMutation({
+    mutationFn: ({ itemId, file }: { itemId: string; file: File }) => uploadMenuItemImage(id, itemId, file),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['menu', id] }),
   });
 
@@ -90,12 +95,20 @@ export function RestaurantMenuPage() {
 
       <div className="space-y-2">
         {menu?.map((item) => (
-          <Card key={item._id} className="flex items-center justify-between p-4">
-            <div>
-              <p className="font-medium">{item.name}</p>
-              <p className="text-sm text-neutral-500">
-                {item.category} · ₹{item.price}
-              </p>
+          <Card key={item._id} className="flex items-center justify-between gap-4 p-4">
+            <div className="flex items-center gap-3">
+              <ImageUpload
+                imageUrl={assetUrl(item.imageUrl)}
+                size={44}
+                uploading={uploadMutation.isPending && uploadMutation.variables?.itemId === item._id}
+                onUpload={(file) => uploadMutation.mutate({ itemId: item._id, file })}
+              />
+              <div>
+                <p className="font-medium">{item.name}</p>
+                <p className="text-sm text-neutral-500">
+                  {item.category} · ₹{item.price}
+                </p>
+              </div>
             </div>
             <div className="flex items-center gap-2">
               <Button

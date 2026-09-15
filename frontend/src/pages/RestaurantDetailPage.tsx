@@ -1,16 +1,71 @@
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Star, Clock, Plus, Soup } from 'lucide-react';
+import { Star, Clock, Plus, Soup, Bike, MapPin, ShoppingBag } from 'lucide-react';
 import { getRestaurant, getMenu } from '../api/restaurants';
 import { useCartStore } from '../store/cartStore';
-import { Card, Button, Spinner, EmptyState } from '../components/ui';
+import { Button, PageLoader, EmptyState, Chip } from '../components/ui';
 import { FoodPlaceholder, RestaurantHeroPlaceholder } from '../components/illustrations';
 import { assetUrl } from '../api/client';
 import { MenuItem } from '../types';
+import { useState } from 'react';
+
+function MenuItemRow({
+  item,
+  disabled,
+  onAdd,
+}: {
+  item: MenuItem;
+  disabled: boolean;
+  onAdd: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-4 rounded-2xl bg-white p-4 shadow-card transition-shadow hover:shadow-card-hover">
+      {item.imageUrl ? (
+        <img
+          src={assetUrl(item.imageUrl)}
+          alt={item.name}
+          loading="lazy"
+          className="h-20 w-20 shrink-0 rounded-xl object-cover"
+        />
+      ) : (
+        <FoodPlaceholder className="h-20 w-20 shrink-0 rounded-xl" />
+      )}
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span
+            className={`inline-block h-3 w-3 shrink-0 rounded-sm border-2 ${
+              item.isVeg ? 'border-green-600' : 'border-red-600'
+            }`}
+            title={item.isVeg ? 'Vegetarian' : 'Non-vegetarian'}
+          >
+            <span
+              className={`block h-full w-full scale-50 rounded-full ${
+                item.isVeg ? 'bg-green-600' : 'bg-red-600'
+              }`}
+            />
+          </span>
+          <h3 className="truncate font-bold text-ink-900">{item.name}</h3>
+        </div>
+        {item.description && <p className="mt-0.5 line-clamp-2 text-sm text-ink-500">{item.description}</p>}
+        <p className="mt-1.5 font-bold text-ink-900">₹{item.price}</p>
+        {!item.isAvailable && (
+          <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-red-600">Unavailable</p>
+        )}
+      </div>
+
+      <Button variant="outline" size="sm" disabled={disabled} onClick={onAdd} className="shrink-0">
+        <Plus className="h-4 w-4" />
+        Add
+      </Button>
+    </div>
+  );
+}
 
 export function RestaurantDetailPage() {
   const { id = '' } = useParams();
   const addItem = useCartStore((s) => s.addItem);
+  const [activeCategory, setActiveCategory] = useState<string | null>(null);
 
   const { data: restaurant, isLoading: loadingRestaurant } = useQuery({
     queryKey: ['restaurant', id],
@@ -21,100 +76,115 @@ export function RestaurantDetailPage() {
     queryFn: () => getMenu(id),
   });
 
-  if (loadingRestaurant || loadingMenu) {
-    return (
-      <div className="flex justify-center py-16">
-        <Spinner />
-      </div>
-    );
-  }
+  if (loadingRestaurant || loadingMenu) return <PageLoader />;
   if (!restaurant) return <EmptyState title="Restaurant not found" />;
 
   const grouped = (menu ?? []).reduce<Record<string, MenuItem[]>>((acc, item) => {
     (acc[item.category] ??= []).push(item);
     return acc;
   }, {});
+  const categories = Object.keys(grouped);
+  const shownCategories = activeCategory ? [activeCategory] : categories;
+  const cover = restaurant.images[0];
 
   return (
-    <div className="space-y-6">
-      {restaurant.images[0] ? (
-        <img
-          src={assetUrl(restaurant.images[0])}
-          alt=""
-          className="h-40 w-full rounded-xl object-cover sm:h-56"
-        />
-      ) : (
-        <RestaurantHeroPlaceholder className="h-40 w-full rounded-xl sm:h-56" />
-      )}
-      <div>
-        <h1 className="text-2xl font-bold">{restaurant.name}</h1>
-        <p className="text-neutral-500">
-          {restaurant.cuisine.join(', ')} · {restaurant.address.city}
-        </p>
-        <div className="mt-2 flex flex-wrap items-center gap-4 text-sm text-neutral-600">
-          <span className="flex items-center gap-1">
-            <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
-            {restaurant.rating.toFixed(1)}
-          </span>
-          <span className="flex items-center gap-1">
-            <Clock className="h-4 w-4" />
-            {restaurant.avgPreparationTime} min
-          </span>
-          <span>Delivery fee ₹{restaurant.deliveryFee}</span>
-          {restaurant.minOrderAmount > 0 && <span>Min order ₹{restaurant.minOrderAmount}</span>}
+    <div className="space-y-8">
+      {/* ─── Hero banner ─── */}
+      <section className="relative overflow-hidden rounded-3xl">
+        <div className="relative h-52 sm:h-72">
+          {cover ? (
+            <img src={assetUrl(cover)} alt={restaurant.name} className="h-full w-full object-cover" />
+          ) : (
+            <RestaurantHeroPlaceholder className="h-full w-full" />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-ink-900/90 via-ink-900/35 to-transparent" />
         </div>
-        {!restaurant.isOpen && (
-          <p className="mt-2 text-sm font-medium text-red-600">This restaurant is currently closed</p>
-        )}
-      </div>
 
-      {Object.keys(grouped).length === 0 && <EmptyState title="No menu items yet" icon={Soup} />}
-
-      {Object.entries(grouped).map(([category, items]) => (
-        <div key={category}>
-          <h2 className="mb-2 text-lg font-semibold">{category}</h2>
-          <div className="space-y-2">
-            {items.map((item) => (
-              <Card key={item._id} className="flex items-center justify-between gap-3 p-4">
-                <div className="flex items-center gap-3">
-                  {item.imageUrl ? (
-                    <img
-                      src={assetUrl(item.imageUrl)}
-                      alt=""
-                      className="h-14 w-14 flex-shrink-0 rounded-lg object-cover"
-                    />
-                  ) : (
-                    <FoodPlaceholder className="h-14 w-14 flex-shrink-0 rounded-lg" />
-                  )}
-                  <div>
-                    <p className="font-medium">
-                      <span
-                        className={`mr-2 inline-block h-2.5 w-2.5 rounded-sm ${item.isVeg ? 'bg-green-500' : 'bg-red-500'}`}
-                      />
-                      {item.name}
-                    </p>
-                    {item.description && <p className="text-sm text-neutral-500">{item.description}</p>}
-                    <p className="mt-1 text-sm font-medium text-neutral-700">₹{item.price}</p>
-                  </div>
-                </div>
-                <Button
-                  variant="secondary"
-                  disabled={!item.isAvailable || !restaurant.isOpen}
-                  onClick={() =>
-                    addItem(restaurant._id, restaurant.name, {
-                      menuItemId: item._id,
-                      name: item.name,
-                      price: item.price,
-                    })
-                  }
-                >
-                  <Plus className="h-4 w-4" />
-                  Add
-                </Button>
-              </Card>
+        <div className="absolute inset-x-0 bottom-0 p-6 sm:p-8">
+          <div className="flex flex-wrap items-center gap-2">
+            {restaurant.cuisine.map((c) => (
+              <span
+                key={c}
+                className="rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-semibold text-white backdrop-blur"
+              >
+                {c}
+              </span>
             ))}
+            {!restaurant.isOpen && (
+              <span className="rounded-full bg-red-500 px-2.5 py-0.5 text-xs font-bold text-white">Closed now</span>
+            )}
+          </div>
+
+          <h1 className="mt-2 text-2xl font-extrabold text-white sm:text-4xl">{restaurant.name}</h1>
+
+          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm font-medium text-white/90">
+            <span className="inline-flex items-center gap-1.5">
+              <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+              {restaurant.rating > 0 ? restaurant.rating.toFixed(1) : 'New'}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Clock className="h-4 w-4" />
+              {restaurant.avgPreparationTime} min
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Bike className="h-4 w-4" />
+              {restaurant.deliveryFee === 0 ? 'Free delivery' : `₹${restaurant.deliveryFee} delivery`}
+            </span>
+            {restaurant.minOrderAmount > 0 && (
+              <span className="inline-flex items-center gap-1.5">
+                <ShoppingBag className="h-4 w-4" />
+                Min ₹{restaurant.minOrderAmount}
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin className="h-4 w-4" />
+              {restaurant.address.street}, {restaurant.address.city}
+            </span>
           </div>
         </div>
+      </section>
+
+      {/* ─── Category filter ─── */}
+      {categories.length > 1 && (
+        <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
+          <Chip active={activeCategory === null} onClick={() => setActiveCategory(null)}>
+            Full menu
+          </Chip>
+          {categories.map((c) => (
+            <Chip key={c} active={activeCategory === c} onClick={() => setActiveCategory(c)}>
+              {c}
+            </Chip>
+          ))}
+        </div>
+      )}
+
+      {/* ─── Menu ─── */}
+      {categories.length === 0 && <EmptyState title="No menu items yet" icon={Soup} />}
+
+      {shownCategories.map((category) => (
+        <section key={category}>
+          <h2 className="mb-3 flex items-baseline gap-2 text-lg font-bold text-ink-900">
+            {category}
+            <span className="text-sm font-medium text-ink-400">{grouped[category].length}</span>
+          </h2>
+          <div className="space-y-3">
+            {grouped[category].map((item) => (
+              <MenuItemRow
+                key={item._id}
+                item={item}
+                disabled={!item.isAvailable || !restaurant.isOpen}
+                onAdd={() =>
+                  addItem(restaurant._id, restaurant.name, {
+                    menuItemId: item._id,
+                    name: item.name,
+                    price: item.price,
+                    imageUrl: item.imageUrl,
+                  })
+                }
+              />
+            ))}
+          </div>
+        </section>
       ))}
     </div>
   );

@@ -6,6 +6,8 @@ export interface CartItem {
   name: string;
   price: number;
   quantity: number;
+  /** Kept on the cart item so the cart can show thumbnails without re-fetching the menu. */
+  imageUrl?: string;
 }
 
 interface CartState {

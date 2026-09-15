@@ -1,4 +1,4 @@
-// Seeds ~25-30 demo restaurants (with menus and generated cover photos) by
+// Seeds ~25-30 demo restaurants (with menus and real food photos) by
 // calling the real running API directly - not a DB insert script - so it
 // exercises the exact same registration/creation/upload code paths a real
 // owner would use. Talks straight to user-service/restaurant-service
@@ -9,6 +9,7 @@
 // Safe to re-run: an owner with existing restaurants is skipped.
 
 const zlib = require('zlib');
+const { poolForCuisine, poolForDish, downloadImage, pickFrom } = require('./lib/food-images');
 
 const USER_SERVICE_URL = process.env.USER_SERVICE_URL || 'http://localhost:3001';
 const RESTAURANT_SERVICE_URL = process.env.RESTAURANT_SERVICE_URL || 'http://localhost:3002';
@@ -297,8 +298,24 @@ async function main() {
         }),
       });
 
-      const png = makeGradientPng(480, 320, template.color);
-      await uploadImage(RESTAURANT_SERVICE_URL, `/api/v1/restaurants/${restaurant._id}/image`, token, png, 'cover.png');
+      // Prefer real food photography; fall back to a generated gradient so
+      // seeding still works with no network access.
+      const coverCuisine = template.cuisine[0];
+      let cover = { buffer: makeGradientPng(480, 320, template.color), filename: 'cover.png' };
+      try {
+        const pool = await poolForCuisine(coverCuisine);
+        const choice = pickFrom(pool, restaurant._id);
+        if (choice) cover = { buffer: await downloadImage(choice.thumb), filename: 'cover.jpg' };
+      } catch {
+        // keep the generated fallback
+      }
+      await uploadImage(
+        RESTAURANT_SERVICE_URL,
+        `/api/v1/restaurants/${restaurant._id}/image`,
+        token,
+        cover.buffer,
+        cover.filename
+      );
       console.log('  created + cover photo uploaded');
 
       for (let i = 0; i < template.menu.length; i++) {
@@ -308,16 +325,21 @@ async function main() {
           headers: authHeader,
           body: JSON.stringify({ name: itemName, category, price, isVeg }),
         });
-        if (i < 2) {
-          const itemPng = makeGradientPng(200, 200, template.color);
-          await uploadImage(
-            RESTAURANT_SERVICE_URL,
-            `/api/v1/menus/${restaurant._id}/${item._id}/image`,
-            token,
-            itemPng,
-            'item.png'
-          );
+        let photo = { buffer: makeGradientPng(200, 200, template.color), filename: 'item.png' };
+        try {
+          const pool = await poolForDish(itemName, coverCuisine);
+          const choice = pickFrom(pool, item._id);
+          if (choice) photo = { buffer: await downloadImage(choice.thumb), filename: 'item.jpg' };
+        } catch {
+          // keep the generated fallback
         }
+        await uploadImage(
+          RESTAURANT_SERVICE_URL,
+          `/api/v1/menus/${restaurant._id}/${item._id}/image`,
+          token,
+          photo.buffer,
+          photo.filename
+        );
       }
       console.log(`  added ${template.menu.length} menu items`);
 

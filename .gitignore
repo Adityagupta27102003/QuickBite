@@ -11,3 +11,6 @@ coverage/
 docker/ca-certs/*
 !docker/ca-certs/.gitkeep
 !docker/ca-certs/README.md
+
+# Downloaded food photos cached by scripts/lib/food-images.js
+scripts/.image-cache/

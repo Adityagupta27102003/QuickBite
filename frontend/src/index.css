@@ -3,5 +3,21 @@
 @tailwind utilities;
 
 body {
-  @apply bg-neutral-50 text-neutral-900;
+  @apply bg-ink-50 text-ink-900 antialiased;
+}
+
+/* Tighter tracking on headings reads more "designed" at large sizes. */
+h1,
+h2,
+h3 {
+  @apply tracking-tight;
+}
+
+/* Horizontal chip rows: scrollable on mobile without a visible scrollbar. */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

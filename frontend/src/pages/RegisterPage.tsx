@@ -26,7 +26,7 @@ export function RegisterPage() {
   });
 
   return (
-    <div className="flex min-h-screen bg-neutral-50">
+    <div className="flex min-h-screen bg-ink-50">
       <AuthHeroPanel />
       <div className="flex w-full items-center justify-center px-4 sm:w-1/2">
         <Card className="w-full max-w-sm p-6">
@@ -76,7 +76,7 @@ export function RegisterPage() {
             </Button>
           </form>
 
-          <p className="mt-4 text-center text-sm text-neutral-500">
+          <p className="mt-4 text-center text-sm text-ink-500">
             Already have an account?{' '}
             <Link to="/login" className="font-medium text-brand-600 hover:underline">
               Log in

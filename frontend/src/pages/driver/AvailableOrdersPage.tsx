@@ -1,14 +1,14 @@
 import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Bike } from 'lucide-react';
+import { Bike, MapPin, Store, PackageCheck } from 'lucide-react';
 import { OrderStatus } from '@quickbite/shared';
 import { getAvailableOrders, updateOrderStatus } from '../../api/orders';
 import { getRestaurant } from '../../api/restaurants';
 import { StatusBadge } from '../../components/StatusBadge';
-import { Card, Button, Spinner, EmptyState, ErrorBanner } from '../../components/ui';
+import { Card, Button, PageLoader, EmptyState, ErrorBanner } from '../../components/ui';
 import { ApiError } from '../../api/client';
 import { Order } from '../../types';
 
-function OrderCard({
+function DeliveryCard({
   order,
   restaurantName,
   actionLabel,
@@ -24,20 +24,33 @@ function OrderCard({
   loading: boolean;
 }) {
   return (
-    <Card className="p-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="font-medium">
-            Order #{order.id.slice(0, 8)}
-            {restaurantName ? ` · ${restaurantName}` : ''}
-          </p>
-          <p className="text-sm text-neutral-500">
-            {order.delivery_address.street}, {order.delivery_address.city}
+    <Card className="p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-bold text-ink-900">Order #{order.id.slice(0, 8)}</p>
+
+          {restaurantName && (
+            <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-ink-600">
+              <Store className="h-3.5 w-3.5 text-brand-600" />
+              {restaurantName}
+            </p>
+          )}
+
+          <p className="mt-1.5 inline-flex items-start gap-1.5 text-sm text-ink-500">
+            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              {order.delivery_address.street}, {order.delivery_address.city} {order.delivery_address.pincode}
+            </span>
           </p>
         </div>
-        <StatusBadge status={order.status} />
+
+        <div className="flex shrink-0 flex-col items-end gap-2">
+          <span className="font-bold text-ink-900">₹{order.total_amount}</span>
+          <StatusBadge status={order.status} />
+        </div>
       </div>
-      <div className="mt-3">
+
+      <div className="mt-4 border-t border-ink-100 pt-4">
         <Button loading={loading} onClick={() => onAction(order.id, nextStatus)}>
           {actionLabel}
         </Button>
@@ -70,76 +83,76 @@ export function AvailableOrdersPage() {
   });
   const restaurantNameById = new Map(restaurantIds.map((id, i) => [id, restaurantQueries[i].data?.name]));
 
-  if (isLoading) {
-    return (
-      <div className="flex justify-center py-16">
-        <Spinner />
-      </div>
-    );
-  }
+  if (isLoading) return <PageLoader />;
+
   if (orders.length === 0) {
     return (
       <EmptyState
         title="No deliveries right now"
-        subtitle="Orders ready for pickup will show up here"
+        subtitle="Orders ready for pickup will show up here automatically"
         icon={Bike}
       />
     );
   }
 
   // A driver can carry several deliveries at once - these are kept in two
-  // clearly separate groups rather than one undifferentiated list, so it's
-  // obvious what's already claimed vs. what's still up for grabs.
+  // clearly separate groups rather than one undifferentiated list.
   const active = orders.filter((o) => o.status === OrderStatus.PICKED_UP);
   const available = orders.filter((o) => o.status === OrderStatus.READY);
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-bold">Deliveries</h1>
+      <div>
+        <h1 className="text-2xl font-extrabold text-ink-900">Deliveries</h1>
+        <p className="mt-0.5 text-sm text-ink-500">
+          {active.length} in progress · {available.length} available to claim
+        </p>
+      </div>
+
       {statusMutation.isError && (
         <ErrorBanner
-          message={
-            statusMutation.error instanceof ApiError ? statusMutation.error.message : 'Could not update order'
-          }
+          message={statusMutation.error instanceof ApiError ? statusMutation.error.message : 'Could not update order'}
         />
       )}
 
       {active.length > 0 && (
-        <div className="space-y-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
+        <section className="space-y-3">
+          <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-ink-400">
+            <PackageCheck className="h-4 w-4" />
             My active deliveries ({active.length})
           </h2>
           {active.map((order) => (
-            <OrderCard
+            <DeliveryCard
               key={order.id}
               order={order}
               restaurantName={restaurantNameById.get(order.restaurant_id)}
               actionLabel="Mark delivered"
               nextStatus={OrderStatus.DELIVERED}
-              loading={statusMutation.isPending}
+              loading={statusMutation.isPending && statusMutation.variables?.orderId === order.id}
               onAction={(orderId, status) => statusMutation.mutate({ orderId, status })}
             />
           ))}
-        </div>
+        </section>
       )}
 
       {available.length > 0 && (
-        <div className="space-y-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
+        <section className="space-y-3">
+          <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-ink-400">
+            <Bike className="h-4 w-4" />
             Available for pickup ({available.length})
           </h2>
           {available.map((order) => (
-            <OrderCard
+            <DeliveryCard
               key={order.id}
               order={order}
               restaurantName={restaurantNameById.get(order.restaurant_id)}
               actionLabel="Pick up"
               nextStatus={OrderStatus.PICKED_UP}
-              loading={statusMutation.isPending}
+              loading={statusMutation.isPending && statusMutation.variables?.orderId === order.id}
               onAction={(orderId, status) => statusMutation.mutate({ orderId, status })}
             />
           ))}
-        </div>
+        </section>
       )}
     </div>
   );

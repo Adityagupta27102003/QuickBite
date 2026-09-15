@@ -1,9 +1,10 @@
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, ChefHat, UtensilsCrossed, ClipboardList, MapPin } from 'lucide-react';
-import { getMyRestaurants, uploadRestaurantImage } from '../../api/restaurants';
+import { getMyRestaurants, uploadRestaurantImage, updateRestaurant } from '../../api/restaurants';
 import { assetUrl } from '../../api/client';
 import { Card, Button, PageLoader, EmptyState, ImageUpload } from '../../components/ui';
+import { Stars } from '../../components/StarRating';
 
 export function MyRestaurantsPage() {
   const queryClient = useQueryClient();
@@ -11,6 +12,14 @@ export function MyRestaurantsPage() {
 
   const uploadMutation = useMutation({
     mutationFn: ({ id, file }: { id: string; file: File }) => uploadRestaurantImage(id, file),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['restaurants', 'mine'] });
+      queryClient.invalidateQueries({ queryKey: ['restaurants'] });
+    },
+  });
+
+  const toggleOpen = useMutation({
+    mutationFn: ({ id, isOpen }: { id: string; isOpen: boolean }) => updateRestaurant(id, { isOpen }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['restaurants', 'mine'] });
       queryClient.invalidateQueries({ queryKey: ['restaurants'] });
@@ -60,13 +69,20 @@ export function MyRestaurantsPage() {
                   <UtensilsCrossed className="h-8 w-8 text-brand-300" />
                 </div>
               )}
-              <span
-                className={`absolute right-3 top-3 rounded-full px-2.5 py-1 text-xs font-bold shadow-sm ${
+              <button
+                onClick={() => toggleOpen.mutate({ id: r._id, isOpen: !r.isOpen })}
+                disabled={toggleOpen.isPending && toggleOpen.variables?.id === r._id}
+                title={r.isOpen ? 'Stop taking orders' : 'Start taking orders'}
+                className={`absolute right-3 top-3 rounded-full px-3 py-1 text-xs font-bold shadow-sm transition-all hover:scale-105 disabled:opacity-60 ${
                   r.isOpen ? 'bg-green-500 text-white' : 'bg-white text-ink-500'
                 }`}
               >
-                {r.isOpen ? 'Open' : 'Closed'}
-              </span>
+                {toggleOpen.isPending && toggleOpen.variables?.id === r._id
+                  ? '…'
+                  : r.isOpen
+                    ? 'Open'
+                    : 'Closed'}
+              </button>
             </div>
 
             <div className="space-y-4 p-4">
@@ -75,6 +91,16 @@ export function MyRestaurantsPage() {
                 <p className="mt-0.5 flex items-center gap-1 text-sm text-ink-500">
                   <MapPin className="h-3.5 w-3.5" />
                   {r.address.city}
+                </p>
+                <p className="mt-1.5 flex items-center gap-1.5 text-sm text-ink-500">
+                  <Stars value={r.rating} size={14} />
+                  {r.ratingCount > 0 ? (
+                    <span>
+                      {r.rating.toFixed(1)} · {r.ratingCount} review{r.ratingCount === 1 ? '' : 's'}
+                    </span>
+                  ) : (
+                    <span>No reviews yet</span>
+                  )}
                 </p>
               </div>
 

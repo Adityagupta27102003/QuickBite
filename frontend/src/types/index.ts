@@ -72,6 +72,27 @@ export interface Order {
   items: OrderItem[];
 }
 
+/** A row from user-service's `addresses` table (snake_case, as stored). */
+export interface SavedAddress {
+  id: string;
+  label: string;
+  street: string;
+  city: string;
+  state: string | null;
+  pincode: string;
+  lat: number | null;
+  lng: number | null;
+  is_default: boolean;
+  created_at: string;
+}
+
+export interface Review {
+  id: string;
+  rating: number;
+  comment: string | null;
+  created_at: string;
+}
+
 export interface AppNotification {
   id: string;
   userId: string;

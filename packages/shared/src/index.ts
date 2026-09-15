@@ -34,6 +34,7 @@ export const KAFKA_TOPICS = {
   ORDER_DELIVERED: 'order.delivered',
   ORDER_CANCELLED: 'order.cancelled',
   NOTIFICATION_SEND: 'notification.send',
+  REVIEW_SUBMITTED: 'review.submitted',
 } as const;
 
 // ─── Kafka Event Payloads ─────────────────────────────────────────
@@ -58,6 +59,21 @@ export interface OrderStatusChangedEvent {
   userId: string;
   restaurantId: string;
   status: OrderStatus;
+  timestamp: string;
+}
+
+/**
+ * Published by order-service when a customer reviews a delivered order, and
+ * consumed by restaurant-service to fold the score into the restaurant's
+ * running average. Keeps the review's source of truth (order-service, which
+ * can verify the order was actually delivered) separate from the aggregate.
+ */
+export interface ReviewSubmittedEvent {
+  reviewId: string;
+  orderId: string;
+  restaurantId: string;
+  userId: string;
+  rating: number;
   timestamp: string;
 }
 

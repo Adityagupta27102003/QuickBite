@@ -1,19 +1,96 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, MapPin, StickyNote, Wallet } from 'lucide-react';
-import { getOrder } from '../api/orders';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, MapPin, StickyNote, Wallet, XCircle, Star } from 'lucide-react';
+import { OrderStatus } from '@quickbite/shared';
+import { getOrder, updateOrderStatus } from '../api/orders';
+import { submitReview, getMyReviewedOrderIds } from '../api/reviews';
 import { StatusBadge } from '../components/StatusBadge';
 import { OrderTimeline } from '../components/OrderTimeline';
-import { Card, PageLoader, EmptyState } from '../components/ui';
+import { StarPicker } from '../components/StarRating';
+import { Card, PageLoader, EmptyState, Button, Textarea, ErrorBanner } from '../components/ui';
+import { ApiError } from '../api/client';
+
+function ReviewPrompt({ orderId }: { orderId: string }) {
+  const queryClient = useQueryClient();
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState('');
+
+  const mutation = useMutation({
+    mutationFn: () => submitReview({ orderId, rating, comment: comment.trim() || undefined }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['reviews'] });
+      // The restaurant's average is recomputed asynchronously (Kafka), so
+      // refresh restaurant data too.
+      queryClient.invalidateQueries({ queryKey: ['restaurants'] });
+      queryClient.invalidateQueries({ queryKey: ['restaurant'] });
+    },
+  });
+
+  if (mutation.isSuccess) {
+    return (
+      <Card className="flex items-center gap-3 p-6">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green-100 text-green-700">
+          <Star className="h-5 w-5 fill-green-700" />
+        </span>
+        <div>
+          <p className="font-bold text-ink-900">Thanks for your review</p>
+          <p className="text-sm text-ink-500">It'll show up on the restaurant's page shortly.</p>
+        </div>
+      </Card>
+    );
+  }
+
+  return (
+    <Card className="space-y-4 p-6">
+      <div>
+        <h2 className="font-bold text-ink-900">How was your order?</h2>
+        <p className="mt-0.5 text-sm text-ink-500">Your rating helps other customers decide.</p>
+      </div>
+
+      <StarPicker value={rating} onChange={setRating} disabled={mutation.isPending} />
+
+      <Textarea
+        rows={3}
+        placeholder="Anything you'd like to add? (optional)"
+        value={comment}
+        onChange={(e) => setComment(e.target.value)}
+        maxLength={1000}
+      />
+
+      {mutation.isError && (
+        <ErrorBanner
+          message={mutation.error instanceof ApiError ? mutation.error.message : 'Could not submit review'}
+        />
+      )}
+
+      <Button disabled={rating === 0} loading={mutation.isPending} onClick={() => mutation.mutate()}>
+        Submit review
+      </Button>
+    </Card>
+  );
+}
 
 export function OrderDetailPage() {
   const { id = '' } = useParams();
+  const queryClient = useQueryClient();
   const { data: order, isLoading } = useQuery({ queryKey: ['orders', id], queryFn: () => getOrder(id) });
+  const { data: reviewedIds } = useQuery({
+    queryKey: ['reviews', 'mine'],
+    queryFn: getMyReviewedOrderIds,
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: () => updateOrderStatus(id, OrderStatus.CANCELLED),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['orders'] }),
+  });
 
   if (isLoading) return <PageLoader />;
   if (!order) return <EmptyState title="Order not found" />;
 
   const itemTotal = order.items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+  const canCancel = order.status === OrderStatus.PENDING;
+  const canReview = order.status === OrderStatus.DELIVERED && !reviewedIds?.includes(order.id);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -28,17 +105,41 @@ export function OrderDetailPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-ink-900">Order #{order.id.slice(0, 8)}</h1>
-          <p className="mt-0.5 text-sm text-ink-500">
-            Placed {new Date(order.created_at).toLocaleString()}
-          </p>
+          <p className="mt-0.5 text-sm text-ink-500">Placed {new Date(order.created_at).toLocaleString()}</p>
         </div>
         <StatusBadge status={order.status} />
       </div>
+
+      {/* ─── Review prompt (delivered, not yet reviewed) ─── */}
+      {canReview && <ReviewPrompt orderId={order.id} />}
 
       {/* ─── Live progress ─── */}
       <Card className="p-6">
         <h2 className="mb-5 text-sm font-bold uppercase tracking-wide text-ink-400">Progress</h2>
         <OrderTimeline status={order.status} />
+
+        {canCancel && (
+          <div className="mt-6 border-t border-ink-100 pt-5">
+            {cancelMutation.isError && (
+              <div className="mb-3">
+                <ErrorBanner
+                  message={
+                    cancelMutation.error instanceof ApiError
+                      ? cancelMutation.error.message
+                      : 'Could not cancel order'
+                  }
+                />
+              </div>
+            )}
+            <p className="mb-3 text-sm text-ink-500">
+              You can still cancel while the restaurant hasn't confirmed your order.
+            </p>
+            <Button variant="danger" loading={cancelMutation.isPending} onClick={() => cancelMutation.mutate()}>
+              <XCircle className="h-4 w-4" />
+              Cancel order
+            </Button>
+          </div>
+        )}
       </Card>
 
       {/* ─── Items & total ─── */}

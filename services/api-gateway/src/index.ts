@@ -51,6 +51,7 @@ app.use('/api/v1/users', limiter, proxyTo(SERVICES.user));
 app.use('/api/v1/restaurants', limiter, proxyTo(SERVICES.restaurant));
 app.use('/api/v1/menus', limiter, proxyTo(SERVICES.restaurant));
 app.use('/api/v1/orders', limiter, proxyTo(SERVICES.order));
+app.use('/api/v1/reviews', limiter, proxyTo(SERVICES.order));
 app.use('/api/v1/notifications', limiter, proxyTo(SERVICES.notification));
 app.use('/uploads', proxyTo(SERVICES.restaurant));
 

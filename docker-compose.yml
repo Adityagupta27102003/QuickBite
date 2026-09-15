@@ -142,12 +142,15 @@ services:
     environment:
       MONGODB_URI: mongodb://quickbite:quickbite123@mongodb:27017/restaurant_service_db?authSource=admin
       REDIS_URL: redis://:quickbite123@redis:6379
+      KAFKA_BROKERS: kafka:29092
     volumes:
       - restaurant_uploads:/app/services/restaurant-service/uploads
     depends_on:
       mongodb:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
     restart: unless-stopped
 

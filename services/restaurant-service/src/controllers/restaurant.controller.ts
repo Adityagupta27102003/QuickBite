@@ -7,6 +7,13 @@ import redis from '../config/redis';
 import { successResponse, errorResponse } from '@quickbite/shared';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { getOwnedRestaurant } from '../utils/ownership';
+import {
+  LIST_TTL,
+  DETAIL_TTL,
+  detailCacheKey,
+  getListVersion,
+  bumpListVersion,
+} from '../utils/cache';
 
 // ─── Validation Schemas ───────────────────────────────────────────
 
@@ -43,26 +50,6 @@ const ListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).optional().default(1),
   limit: z.coerce.number().int().min(1).max(50).optional().default(20),
 });
-
-// ─── Cache helpers ────────────────────────────────────────────────
-// List results are cached per query, keyed off a version counter so a
-// single write can invalidate every cached query without a Redis SCAN.
-
-const LIST_VERSION_KEY = 'restaurants:list:version';
-const LIST_TTL = 60;
-const DETAIL_TTL = 300;
-
-async function getListVersion(): Promise<string> {
-  return (await redis.get(LIST_VERSION_KEY)) ?? '1';
-}
-
-async function bumpListVersion(): Promise<void> {
-  await redis.incr(LIST_VERSION_KEY);
-}
-
-function detailCacheKey(id: string): string {
-  return `restaurant:${id}`;
-}
 
 // ─── Controllers ──────────────────────────────────────────────────
 

@@ -5,6 +5,7 @@ import { getRestaurant, getMenu } from '../api/restaurants';
 import { useCartStore } from '../store/cartStore';
 import { Button, PageLoader, EmptyState, Chip } from '../components/ui';
 import { FoodPlaceholder, RestaurantHeroPlaceholder } from '../components/illustrations';
+import { RestaurantReviews } from '../components/RestaurantReviews';
 import { assetUrl } from '../api/client';
 import { MenuItem } from '../types';
 import { useState } from 'react';
@@ -120,7 +121,10 @@ export function RestaurantDetailPage() {
           <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm font-medium text-white/90">
             <span className="inline-flex items-center gap-1.5">
               <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
-              {restaurant.rating > 0 ? restaurant.rating.toFixed(1) : 'New'}
+              {restaurant.ratingCount > 0 ? restaurant.rating.toFixed(1) : 'New'}
+              {restaurant.ratingCount > 0 && (
+                <span className="text-white/70">({restaurant.ratingCount})</span>
+              )}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Clock className="h-4 w-4" />
@@ -186,6 +190,11 @@ export function RestaurantDetailPage() {
           </div>
         </section>
       ))}
+
+      {/* ─── Reviews ─── */}
+      <div className="border-t border-ink-100 pt-8">
+        <RestaurantReviews restaurantId={restaurant._id} />
+      </div>
     </div>
   );
 }

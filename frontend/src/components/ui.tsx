@@ -162,6 +162,39 @@ export function Chip({
   );
 }
 
+/**
+ * Footer for a paginated list: how much is loaded out of the server's total,
+ * plus the control to pull the next page. Every list endpoint paginates, so
+ * without this the UI silently stops at the first page.
+ */
+export function LoadMore({
+  loaded,
+  total,
+  loading = false,
+  onClick,
+  label = 'Load more',
+}: {
+  loaded: number;
+  total: number;
+  loading?: boolean;
+  onClick: () => void;
+  label?: string;
+}) {
+  if (total === 0) return null;
+  return (
+    <div className="flex flex-col items-center gap-2 pt-2">
+      <p className="text-sm text-ink-400">
+        Showing {loaded} of {total}
+      </p>
+      {loaded < total && (
+        <Button variant="outline" size="sm" loading={loading} onClick={onClick}>
+          {label}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 /** Section heading with optional trailing content (e.g. a "view all" link). */
 export function SectionHeader({
   title,

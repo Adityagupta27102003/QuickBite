@@ -1,10 +1,10 @@
-import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Bike, MapPin, Store, PackageCheck } from 'lucide-react';
 import { OrderStatus } from '@quickbite/shared';
 import { getAvailableOrders, updateOrderStatus } from '../../api/orders';
 import { getRestaurant } from '../../api/restaurants';
 import { StatusBadge } from '../../components/StatusBadge';
-import { Card, Button, PageLoader, EmptyState, ErrorBanner } from '../../components/ui';
+import { Card, Button, PageLoader, EmptyState, ErrorBanner, LoadMore } from '../../components/ui';
 import { ApiError } from '../../api/client';
 import { Order } from '../../types';
 
@@ -59,11 +59,15 @@ function DeliveryCard({
   );
 }
 
+const PAGE_SIZE = 20;
+
 export function AvailableOrdersPage() {
   const queryClient = useQueryClient();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: ['orders', 'available'],
-    queryFn: () => getAvailableOrders(),
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => getAvailableOrders(pageParam, PAGE_SIZE),
+    getNextPageParam: (lastPage) => (lastPage.page < lastPage.totalPages ? lastPage.page + 1 : undefined),
     refetchInterval: 10000,
   });
 
@@ -72,7 +76,8 @@ export function AvailableOrdersPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['orders'] }),
   });
 
-  const orders = data?.data ?? [];
+  const orders = data?.pages.flatMap((p) => p.data) ?? [];
+  const total = data?.pages[0]?.total ?? 0;
   const restaurantIds = Array.from(new Set(orders.map((o) => o.restaurant_id)));
   const restaurantQueries = useQueries({
     queries: restaurantIds.map((id) => ({
@@ -154,6 +159,14 @@ export function AvailableOrdersPage() {
           ))}
         </section>
       )}
+
+      <LoadMore
+        loaded={orders.length}
+        total={total}
+        loading={isFetchingNextPage}
+        onClick={() => fetchNextPage()}
+        label="Load more deliveries"
+      />
     </div>
   );
 }

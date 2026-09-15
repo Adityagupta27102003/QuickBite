@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
 import { Search, Star, Clock, Bike, MapPin, SearchX } from 'lucide-react';
 import { listRestaurants } from '../api/restaurants';
-import { Input, Spinner, EmptyState, ErrorBanner, Chip } from '../components/ui';
+import { Input, Spinner, EmptyState, ErrorBanner, Chip, Button } from '../components/ui';
 import { FoodPlaceholder } from '../components/illustrations';
 import { ApiError, assetUrl } from '../api/client';
 import { Restaurant } from '../types';
+
+const PAGE_SIZE = 12;
 
 function RestaurantCard({ restaurant }: { restaurant: Restaurant }) {
   const cover = restaurant.images[0];
@@ -28,7 +30,10 @@ function RestaurantCard({ restaurant }: { restaurant: Restaurant }) {
           {/* Rating pill floats over the photo, like the real delivery apps. */}
           <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-xs font-bold text-ink-800 shadow-sm backdrop-blur">
             <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-            {restaurant.rating > 0 ? restaurant.rating.toFixed(1) : 'New'}
+            {restaurant.ratingCount > 0 ? restaurant.rating.toFixed(1) : 'New'}
+            {restaurant.ratingCount > 0 && (
+              <span className="font-medium text-ink-400">({restaurant.ratingCount})</span>
+            )}
           </span>
 
           {!restaurant.isOpen && (
@@ -67,22 +72,38 @@ export function RestaurantsPage() {
   const [q, setQ] = useState('');
   const [cuisine, setCuisine] = useState<string | null>(null);
 
-  const { data, isLoading, isError, error } = useQuery({
-    queryKey: ['restaurants', { city, q }],
-    queryFn: () => listRestaurants({ city: city || undefined, q: q || undefined, limit: 50 }),
+  // Separate, long-cached query purely to build the chip list, so the chips
+  // stay stable while the (filtered, paginated) results change underneath.
+  const { data: chipSource } = useQuery({
+    queryKey: ['restaurants', 'cuisine-options'],
+    queryFn: () => listRestaurants({ limit: 50 }),
+    staleTime: 5 * 60 * 1000,
   });
 
-  const restaurants = data?.data ?? [];
-
-  // Cuisine chips are derived from what's actually available, so they stay in
-  // sync with the data instead of being a hardcoded list that can drift.
   const cuisines = useMemo(() => {
     const set = new Set<string>();
-    restaurants.forEach((r) => r.cuisine.forEach((c) => set.add(c)));
+    (chipSource?.data ?? []).forEach((r) => r.cuisine.forEach((c) => set.add(c)));
     return Array.from(set).sort();
-  }, [restaurants]);
+  }, [chipSource]);
 
-  const visible = cuisine ? restaurants.filter((r) => r.cuisine.includes(cuisine)) : restaurants;
+  // Filtering happens server-side so it composes correctly with pagination -
+  // filtering only the already-loaded pages would silently hide matches.
+  const { data, isLoading, isError, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
+    queryKey: ['restaurants', { city, q, cuisine }],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      listRestaurants({
+        city: city || undefined,
+        q: q || undefined,
+        cuisine: cuisine || undefined,
+        page: pageParam,
+        limit: PAGE_SIZE,
+      }),
+    getNextPageParam: (lastPage) => (lastPage.page < lastPage.totalPages ? lastPage.page + 1 : undefined),
+  });
+
+  const restaurants = data?.pages.flatMap((p) => p.data) ?? [];
+  const total = data?.pages[0]?.total ?? 0;
 
   return (
     <div className="space-y-8">
@@ -101,7 +122,7 @@ export function RestaurantsPage() {
             Great food, delivered fast
           </h1>
           <p className="mt-2 text-sm text-white/80 sm:text-base">
-            Order from {restaurants.length > 0 ? `${restaurants.length} ` : ''}local restaurants near you.
+            Order from {total > 0 ? `${total} ` : ''}local restaurants near you.
           </p>
 
           <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
@@ -149,7 +170,7 @@ export function RestaurantsPage() {
       )}
       {isError && <ErrorBanner message={error instanceof ApiError ? error.message : 'Failed to load restaurants'} />}
 
-      {!isLoading && visible.length === 0 && (
+      {!isLoading && restaurants.length === 0 && (
         <EmptyState
           title="No restaurants found"
           subtitle={cuisine ? `Nothing serving ${cuisine} here yet` : 'Try a different search or city'}
@@ -157,12 +178,25 @@ export function RestaurantsPage() {
         />
       )}
 
-      {visible.length > 0 && (
-        <div className="grid animate-fade-up gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {visible.map((r) => (
-            <RestaurantCard key={r._id} restaurant={r} />
-          ))}
-        </div>
+      {restaurants.length > 0 && (
+        <>
+          <div className="grid animate-fade-up gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {restaurants.map((r) => (
+              <RestaurantCard key={r._id} restaurant={r} />
+            ))}
+          </div>
+
+          <div className="flex flex-col items-center gap-2 pt-2">
+            <p className="text-sm text-ink-400">
+              Showing {restaurants.length} of {total}
+            </p>
+            {hasNextPage && (
+              <Button variant="outline" loading={isFetchingNextPage} onClick={() => fetchNextPage()}>
+                Load more restaurants
+              </Button>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

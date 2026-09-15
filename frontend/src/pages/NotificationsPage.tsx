@@ -1,7 +1,7 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { BellOff, Bell } from 'lucide-react';
 import { getNotifications, markNotificationRead } from '../api/notifications';
-import { Card, PageLoader, EmptyState } from '../components/ui';
+import { Card, PageLoader, EmptyState, LoadMore } from '../components/ui';
 
 function timeAgo(iso: string): string {
   const seconds = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
@@ -13,9 +13,19 @@ function timeAgo(iso: string): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
+const PAGE_SIZE = 20;
+
 export function NotificationsPage() {
   const queryClient = useQueryClient();
-  const { data, isLoading } = useQuery({ queryKey: ['notifications', 'list'], queryFn: () => getNotifications() });
+  const { data, isLoading, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
+    queryKey: ['notifications', 'list'],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => getNotifications(pageParam, PAGE_SIZE),
+    getNextPageParam: (lastPage) => (lastPage.page < lastPage.totalPages ? lastPage.page + 1 : undefined),
+  });
+
+  const notifications = data?.pages.flatMap((p) => p.data) ?? [];
+  const total = data?.pages[0]?.total ?? 0;
 
   const markRead = useMutation({
     mutationFn: (id: string) => markNotificationRead(id),
@@ -23,11 +33,11 @@ export function NotificationsPage() {
   });
 
   if (isLoading) return <PageLoader />;
-  if (!data || data.data.length === 0) {
+  if (notifications.length === 0) {
     return <EmptyState title="No notifications yet" subtitle="Order updates will appear here" icon={BellOff} />;
   }
 
-  const unreadCount = data.data.filter((n) => !n.read).length;
+  const unreadCount = notifications.filter((n) => !n.read).length;
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
@@ -39,7 +49,7 @@ export function NotificationsPage() {
       </div>
 
       <div className="space-y-2.5">
-        {data.data.map((n) => (
+        {notifications.map((n) => (
           <Card
             key={n.id}
             className={`flex cursor-pointer items-start gap-3.5 p-4 transition-all hover:shadow-card-hover ${
@@ -67,6 +77,14 @@ export function NotificationsPage() {
           </Card>
         ))}
       </div>
+
+      <LoadMore
+        loaded={notifications.length}
+        total={total}
+        loading={isFetchingNextPage}
+        onClick={() => fetchNextPage()}
+        label="Load older notifications"
+      />
     </div>
   );
 }

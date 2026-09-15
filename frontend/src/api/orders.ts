@@ -18,8 +18,14 @@ export function getMyOrders(page = 1, limit = 20): Promise<Paginated<Order>> {
   return apiFetch(`/orders/my?page=${page}&limit=${limit}`);
 }
 
-export function getRestaurantOrders(restaurantId: string, page = 1, limit = 20): Promise<Paginated<Order>> {
-  return apiFetch(`/orders/restaurant/${restaurantId}?page=${page}&limit=${limit}`);
+export function getRestaurantOrders(
+  restaurantId: string,
+  page = 1,
+  limit = 20,
+  status?: OrderStatus[]
+): Promise<Paginated<Order>> {
+  const statusParam = status?.length ? `&status=${status.join(',')}` : '';
+  return apiFetch(`/orders/restaurant/${restaurantId}?page=${page}&limit=${limit}${statusParam}`);
 }
 
 export function getAvailableOrders(page = 1, limit = 20): Promise<Paginated<Order>> {

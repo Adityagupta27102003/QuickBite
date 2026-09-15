@@ -1,16 +1,26 @@
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { Receipt, ChevronRight } from 'lucide-react';
 import { getMyOrders } from '../api/orders';
 import { StatusBadge } from '../components/StatusBadge';
-import { Card, PageLoader, EmptyState, Button } from '../components/ui';
+import { Card, PageLoader, EmptyState, Button, LoadMore } from '../components/ui';
+
+const PAGE_SIZE = 10;
 
 export function OrdersPage() {
-  const { data, isLoading } = useQuery({ queryKey: ['orders', 'mine'], queryFn: () => getMyOrders() });
+  const { data, isLoading, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
+    queryKey: ['orders', 'mine'],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => getMyOrders(pageParam, PAGE_SIZE),
+    getNextPageParam: (lastPage) => (lastPage.page < lastPage.totalPages ? lastPage.page + 1 : undefined),
+  });
+
+  const orders = data?.pages.flatMap((p) => p.data) ?? [];
+  const total = data?.pages[0]?.total ?? 0;
 
   if (isLoading) return <PageLoader />;
 
-  if (!data || data.data.length === 0) {
+  if (orders.length === 0) {
     return (
       <EmptyState
         title="No orders yet"
@@ -30,12 +40,12 @@ export function OrdersPage() {
       <div>
         <h1 className="text-2xl font-extrabold text-ink-900">Your orders</h1>
         <p className="mt-0.5 text-sm text-ink-500">
-          {data.total} order{data.total !== 1 ? 's' : ''} placed
+          {total} order{total !== 1 ? 's' : ''} placed
         </p>
       </div>
 
       <div className="space-y-3">
-        {data.data.map((order) => (
+        {orders.map((order) => (
           <Link key={order.id} to={`/orders/${order.id}`} className="group block">
             <Card className="flex items-center gap-4 p-4 transition-all group-hover:-translate-y-0.5 group-hover:shadow-card-hover">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
@@ -60,6 +70,14 @@ export function OrdersPage() {
           </Link>
         ))}
       </div>
+
+      <LoadMore
+        loaded={orders.length}
+        total={total}
+        loading={isFetchingNextPage}
+        onClick={() => fetchNextPage()}
+        label="Load older orders"
+      />
     </div>
   );
 }

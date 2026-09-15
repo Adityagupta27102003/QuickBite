@@ -55,6 +55,28 @@ const ListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).optional().default(20),
 });
 
+/**
+ * A restaurant's order list is split into a live kitchen queue and history.
+ * Filtering server-side keeps the queue complete - filtering a single page
+ * client-side would hide pending orders once history outgrows one page.
+ */
+const RestaurantOrdersQuerySchema = ListQuerySchema.extend({
+  status: z
+    .string()
+    .optional()
+    .transform((value, ctx) => {
+      if (!value) return undefined;
+      const statuses = value.split(',').map((s) => s.trim());
+      const allowed = Object.values(OrderStatus) as string[];
+      const invalid = statuses.find((s) => !allowed.includes(s));
+      if (invalid) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Unknown status: ${invalid}` });
+        return z.NEVER;
+      }
+      return statuses;
+    }),
+});
+
 const UpdateStatusSchema = z.object({
   status: z.nativeEnum(OrderStatus),
 });
@@ -254,15 +276,33 @@ export async function getRestaurantOrders(req: AuthRequest, res: Response) {
       return res.status(403).json(errorResponse('You do not own this restaurant'));
     }
 
-    const parsed = ListQuerySchema.safeParse(req.query);
+    const parsed = RestaurantOrdersQuerySchema.safeParse(req.query);
     if (!parsed.success) return res.status(400).json(errorResponse(parsed.error.errors[0].message));
-    const { page, limit } = parsed.data;
+    const { page, limit, status } = parsed.data;
     const offset = (page - 1) * limit;
 
-    const [orders, countRows] = await Promise.all([
-      query(withItemsQuery('o.restaurant_id = $1'), [restaurantId, limit, offset]),
-      query<{ count: string }>('SELECT COUNT(*) FROM orders WHERE restaurant_id = $1', [restaurantId]),
-    ]);
+    // Two shapes of query, so the status filter stays a real WHERE clause
+    // rather than a string concatenation.
+    const [orders, countRows] = status
+      ? await Promise.all([
+          query(
+            `SELECT o.*, COALESCE(json_agg(oi.*) FILTER (WHERE oi.id IS NOT NULL), '[]') AS items
+             FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id
+             WHERE o.restaurant_id = $1 AND o.status = ANY($2)
+             GROUP BY o.id
+             ORDER BY o.created_at DESC
+             LIMIT $3 OFFSET $4`,
+            [restaurantId, status, limit, offset]
+          ),
+          query<{ count: string }>(
+            'SELECT COUNT(*) FROM orders WHERE restaurant_id = $1 AND status = ANY($2)',
+            [restaurantId, status]
+          ),
+        ])
+      : await Promise.all([
+          query(withItemsQuery('o.restaurant_id = $1'), [restaurantId, limit, offset]),
+          query<{ count: string }>('SELECT COUNT(*) FROM orders WHERE restaurant_id = $1', [restaurantId]),
+        ]);
     const total = Number(countRows[0].count);
 
     return res.json(successResponse({ data: orders, total, page, limit, totalPages: Math.ceil(total / limit) }));

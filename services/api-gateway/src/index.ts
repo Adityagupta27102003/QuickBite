@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './config/env';
 import express, { Request } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';

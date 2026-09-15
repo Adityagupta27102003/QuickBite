@@ -1,7 +1,11 @@
 node_modules/
 dist/
-.env
 *.log
+
+# Secrets. .env.example is the committed template; everything else is real.
+.env
+.env.*
+!.env.example
 .DS_Store
 coverage/
 .claude/

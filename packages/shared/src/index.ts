@@ -131,3 +131,14 @@ export interface JwtPayload {
   iat?: number;
   exp?: number;
 }
+
+// ─── Environment Validation ───────────────────────────────────────
+
+export {
+  EnvError,
+  MIN_SECRET_LENGTH,
+  requireEnv,
+  requireSecret,
+  secretFingerprint,
+  assertSecrets,
+} from './env';

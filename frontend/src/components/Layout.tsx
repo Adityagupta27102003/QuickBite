@@ -1,10 +1,11 @@
 import { Link, Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { Bell, ShoppingCart, UtensilsCrossed, LogOut } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bell, ShoppingCart, UtensilsCrossed, LogOut, User } from 'lucide-react';
 import { UserRole } from '@quickbite/shared';
 import { useAuthStore } from '../store/authStore';
 import { useCartStore } from '../store/cartStore';
 import { getUnreadCount } from '../api/notifications';
+import { logout as logoutRequest } from '../api/auth';
 import { useNotificationSocket } from '../hooks/useNotificationSocket';
 
 const ROLE_LABELS: Record<UserRole, string> = {
@@ -64,6 +65,7 @@ export function Layout() {
   const { user, logout } = useAuthStore();
   const cartCount = useCartStore((s) => s.items.reduce((sum, i) => sum + i.quantity, 0));
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   useNotificationSocket();
 
@@ -74,8 +76,17 @@ export function Layout() {
     refetchInterval: 30000,
   });
 
-  function handleLogout() {
+  async function handleLogout() {
+    // Revoke the refresh token before dropping the access token that
+    // authenticates the call. A failure here must not trap the user in a
+    // signed-in state, so sign out locally either way.
+    try {
+      await logoutRequest();
+    } catch {
+      /* ignore - local sign-out still proceeds */
+    }
     logout();
+    queryClient.clear();
     navigate('/login');
   }
 
@@ -112,7 +123,11 @@ export function Layout() {
               </IconButton>
             )}
 
-            <div className="ml-1 hidden items-center gap-2.5 border-l border-ink-200 pl-3 sm:flex">
+            <Link
+              to="/profile"
+              title="Your account"
+              className="ml-1 hidden items-center gap-2.5 rounded-xl border-l border-ink-200 py-1 pl-3 pr-2 transition-colors hover:bg-ink-50 sm:flex"
+            >
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-100 text-xs font-bold text-brand-700">
                 {user?.name?.charAt(0).toUpperCase()}
               </span>
@@ -120,7 +135,17 @@ export function Layout() {
                 <span className="block text-sm font-semibold text-ink-800">{user?.name}</span>
                 <span className="block text-xs text-ink-400">{user ? ROLE_LABELS[user.role] : ''}</span>
               </span>
-            </div>
+            </Link>
+
+            {/* The avatar link is hidden on small screens, so keep a reachable entry point. */}
+            <Link
+              to="/profile"
+              title="Your account"
+              aria-label="Your account"
+              className="rounded-xl p-2.5 text-ink-600 transition-colors hover:bg-ink-100 hover:text-ink-900 sm:hidden"
+            >
+              <User className="h-5 w-5" />
+            </Link>
 
             <button
               onClick={handleLogout}

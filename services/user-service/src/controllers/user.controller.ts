@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import { z } from 'zod';
-import { query } from '../config/db';
+import { query, getClient } from '../config/db';
 import { successResponse, errorResponse } from '@quickbite/shared';
 import { AuthRequest } from '../middleware/auth.middleware';
 
@@ -87,5 +87,51 @@ export async function getAddresses(req: AuthRequest, res: Response) {
     return res.json(successResponse(addresses));
   } catch {
     return res.status(500).json(errorResponse('Internal server error'));
+  }
+}
+
+export async function deleteAddress(req: AuthRequest, res: Response) {
+  try {
+    const { addressId } = req.params;
+    // Scoping the DELETE by user_id means another user's id simply matches
+    // nothing, rather than needing a separate ownership lookup.
+    const deleted = await query<{ id: string }>(
+      'DELETE FROM addresses WHERE id = $1 AND user_id = $2 RETURNING id',
+      [addressId, req.user!.userId]
+    );
+    if (deleted.length === 0) return res.status(404).json(errorResponse('Address not found'));
+
+    return res.json(successResponse(null, 'Address removed'));
+  } catch {
+    return res.status(500).json(errorResponse('Internal server error'));
+  }
+}
+
+export async function setDefaultAddress(req: AuthRequest, res: Response) {
+  const client = await getClient();
+  try {
+    const { addressId } = req.params;
+
+    await client.query('BEGIN');
+    const owned = await client.query<{ id: string }>(
+      'SELECT id FROM addresses WHERE id = $1 AND user_id = $2',
+      [addressId, req.user!.userId]
+    );
+    if (owned.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json(errorResponse('Address not found'));
+    }
+
+    // Exactly one default per user, so clearing and setting must be atomic.
+    await client.query('UPDATE addresses SET is_default = false WHERE user_id = $1', [req.user!.userId]);
+    await client.query('UPDATE addresses SET is_default = true WHERE id = $1', [addressId]);
+    await client.query('COMMIT');
+
+    return res.json(successResponse(null, 'Default address updated'));
+  } catch {
+    await client.query('ROLLBACK');
+    return res.status(500).json(errorResponse('Internal server error'));
+  } finally {
+    client.release();
   }
 }

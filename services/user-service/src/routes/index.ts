@@ -1,6 +1,13 @@
 import { Router } from 'express';
 import { register, login, refreshToken, logout } from '../controllers/auth.controller';
-import { getProfile, updateProfile, addAddress, getAddresses } from '../controllers/user.controller';
+import {
+  getProfile,
+  updateProfile,
+  addAddress,
+  getAddresses,
+  deleteAddress,
+  setDefaultAddress,
+} from '../controllers/user.controller';
 import { authenticate } from '../middleware/auth.middleware';
 
 const router = Router();
@@ -16,5 +23,7 @@ router.get('/users/me', authenticate, getProfile);
 router.patch('/users/me', authenticate, updateProfile);
 router.get('/users/me/addresses', authenticate, getAddresses);
 router.post('/users/me/addresses', authenticate, addAddress);
+router.patch('/users/me/addresses/:addressId/default', authenticate, setDefaultAddress);
+router.delete('/users/me/addresses/:addressId', authenticate, deleteAddress);
 
 export default router;

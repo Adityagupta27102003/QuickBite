@@ -25,3 +25,15 @@ export function register(input: {
 export function getProfile(): Promise<AuthUser & { phone?: string; created_at: string }> {
   return apiFetch('/users/me');
 }
+
+export function updateProfile(input: { name?: string; phone?: string }): Promise<null> {
+  return apiFetch('/users/me', { method: 'PATCH', body: JSON.stringify(input) });
+}
+
+/**
+ * Revokes the stored refresh token server-side. Clearing local state alone
+ * would leave the token usable until it expired.
+ */
+export function logout(): Promise<null> {
+  return apiFetch('/auth/logout', { method: 'POST' });
+}

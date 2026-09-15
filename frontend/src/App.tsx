@@ -12,6 +12,7 @@ import { CartPage } from './pages/CartPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { OrderDetailPage } from './pages/OrderDetailPage';
 import { NotificationsPage } from './pages/NotificationsPage';
+import { ProfilePage } from './pages/ProfilePage';
 import { MyRestaurantsPage } from './pages/owner/MyRestaurantsPage';
 import { CreateRestaurantPage } from './pages/owner/CreateRestaurantPage';
 import { RestaurantMenuPage } from './pages/owner/RestaurantMenuPage';
@@ -84,6 +85,14 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <NotificationsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/profile"
+              element={
+                <ProtectedRoute>
+                  <ProfilePage />
                 </ProtectedRoute>
               }
             />

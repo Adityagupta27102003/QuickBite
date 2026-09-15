@@ -10,10 +10,16 @@
     "dev": "docker-compose up",
     "dev:services": "concurrently \"npm run dev --workspace=services/api-gateway\" \"npm run dev --workspace=services/user-service\" \"npm run dev --workspace=services/restaurant-service\" \"npm run dev --workspace=services/order-service\" \"npm run dev --workspace=services/notification-service\"",
     "build": "npm run build --workspaces",
-    "lint": "npm run lint --workspaces",
-    "seed": "node scripts/seed-demo-data.js"
+    "seed": "node scripts/seed-demo-data.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "typecheck": "npm run build --workspace=@quickbite/shared && npm run typecheck --workspaces --if-present && tsc -p tsconfig.test.json",
+    "secrets": "node scripts/generate-secrets.js"
   },
   "devDependencies": {
-    "concurrently": "^8.2.2"
+    "@vitest/coverage-v8": "^3.2.7",
+    "concurrently": "^8.2.2",
+    "vitest": "^3.2.7"
   }
 }

@@ -23,8 +23,8 @@ export function isConsumerConnected(): boolean {
  * can't read-modify-write over each other (the naive
  * "fetch, average in JS, save" would lose one of two simultaneous reviews).
  */
-async function applyRating(restaurantId: string, rating: number): Promise<boolean> {
-  const result = await Restaurant.updateOne({ _id: restaurantId }, [
+export function ratingUpdatePipeline(rating: number) {
+  return [
     {
       $set: {
         rating: {
@@ -41,8 +41,49 @@ async function applyRating(restaurantId: string, rating: number): Promise<boolea
         ratingCount: { $add: ['$ratingCount', 1] },
       },
     },
-  ]);
+  ];
+}
+
+export async function applyRating(restaurantId: string, rating: number): Promise<boolean> {
+  const result = await Restaurant.updateOne({ _id: restaurantId }, ratingUpdatePipeline(rating));
   return result.matchedCount > 0;
+}
+
+/**
+ * Handles one review.submitted message. Exported so the decisions it makes -
+ * which malformed events to drop, when to invalidate the cache - can be tested
+ * without a broker; `apply` is injectable for the same reason.
+ */
+export async function handleReviewEvent(
+  raw: string,
+  apply: (restaurantId: string, rating: number) => Promise<boolean> = applyRating
+): Promise<'applied' | 'ignored' | 'unknown-restaurant' | 'malformed'> {
+  let event: ReviewSubmittedEvent;
+  try {
+    event = JSON.parse(raw) as ReviewSubmittedEvent;
+  } catch {
+    console.error('Failed to process review.submitted: unparseable message');
+    return 'malformed';
+  }
+
+  // A rating outside 1-5 would skew the average permanently, and the producer
+  // is a separate service - so the bound is re-checked here rather than trusted.
+  if (!event.restaurantId || typeof event.rating !== 'number') return 'ignored';
+  if (!Number.isInteger(event.rating) || event.rating < 1 || event.rating > 5) {
+    console.error(`review.submitted carried an out-of-range rating: ${event.rating}`);
+    return 'ignored';
+  }
+
+  const applied = await apply(event.restaurantId, event.rating);
+  if (!applied) {
+    console.error(`review.submitted for unknown restaurant ${event.restaurantId}`);
+    return 'unknown-restaurant';
+  }
+
+  // The new score has to be visible on the next read.
+  await invalidateRestaurant(event.restaurantId);
+  console.log(`★ rating ${event.rating} applied to ${event.restaurantId}`);
+  return 'applied';
 }
 
 export async function startConsumer(): Promise<void> {
@@ -52,19 +93,10 @@ export async function startConsumer(): Promise<void> {
   await consumer.run({
     eachMessage: async ({ message }) => {
       if (!message.value) return;
+      // A throw here would make kafkajs retry the message forever, so a single
+      // bad event must not stall the partition.
       try {
-        const event = JSON.parse(message.value.toString()) as ReviewSubmittedEvent;
-        if (!event.restaurantId || typeof event.rating !== 'number') return;
-
-        const applied = await applyRating(event.restaurantId, event.rating);
-        if (!applied) {
-          console.error(`review.submitted for unknown restaurant ${event.restaurantId}`);
-          return;
-        }
-
-        // The new score has to be visible on the next read.
-        await invalidateRestaurant(event.restaurantId);
-        console.log(`★ rating ${event.rating} applied to ${event.restaurantId}`);
+        await handleReviewEvent(message.value.toString());
       } catch (err) {
         console.error('Failed to process review.submitted:', err);
       }

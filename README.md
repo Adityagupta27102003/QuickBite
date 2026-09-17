@@ -48,7 +48,7 @@ The gateway proxies all `/api/v1/*` REST traffic to the right service, and separ
 
 | Tool | Port | Purpose |
 |---|---|---|
-| PostgreSQL | 5432 | Relational data (users, orders) |
+| PostgreSQL | 5432 (host port: `POSTGRES_HOST_PORT`) | Relational data (users, orders) |
 | MongoDB | 27017 | Flexible schema (restaurants, menus) |
 | Redis | 6379 | Caching, sessions, notifications |
 | Kafka | 9092 | Event streaming between services |

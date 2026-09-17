@@ -58,6 +58,7 @@ jobs:
           - restaurant-service
           - order-service
           - notification-service
+          - payment-service
     steps:
       - uses: actions/checkout@v4
 
@@ -119,7 +120,7 @@ jobs:
 
       - name: Wait for the services to report healthy
         run: |
-          for port in 3000 3001 3002 3003 3004; do
+          for port in 3000 3001 3002 3003 3004 3005; do
             echo "waiting for :$port"
             for attempt in $(seq 1 60); do
               if curl -fsS "http://localhost:$port/health" >/dev/null 2>&1; then

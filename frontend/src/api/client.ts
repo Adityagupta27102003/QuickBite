@@ -12,9 +12,12 @@ interface ApiResponse<T> {
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** Payload the server attached to the error, e.g. the updated payment on a decline. */
+  data?: unknown;
+  constructor(message: string, status: number, data?: unknown) {
     super(message);
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -69,7 +72,7 @@ async function parseApiResponse<T>(res: Response): Promise<T> {
     .catch(() => ({ success: false, error: 'Invalid server response' }) as ApiResponse<T>);
 
   if (!res.ok || !body.success) {
-    throw new ApiError(body.error || `Request failed with status ${res.status}`, res.status);
+    throw new ApiError(body.error || `Request failed with status ${res.status}`, res.status, body.data);
   }
 
   return body.data as T;

@@ -7,6 +7,7 @@ import { useCartStore } from '../store/cartStore';
 import { getUnreadCount } from '../api/notifications';
 import { logout as logoutRequest } from '../api/auth';
 import { useNotificationSocket } from '../hooks/useNotificationSocket';
+import { LocationPicker } from './LocationPicker';
 
 const ROLE_LABELS: Record<UserRole, string> = {
   [UserRole.CUSTOMER]: 'Customer',
@@ -98,8 +99,11 @@ export function Layout() {
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm">
               <UtensilsCrossed className="h-5 w-5" strokeWidth={2.25} />
             </span>
-            <span className="text-lg font-extrabold tracking-tight text-ink-900">QuickBite</span>
+            <span className="hidden text-lg font-extrabold tracking-tight text-ink-900 sm:inline">QuickBite</span>
           </Link>
+
+          {/* Only customers order, so only they browse by city. */}
+          {user?.role === UserRole.CUSTOMER && <LocationPicker />}
 
           <nav className="flex items-center gap-1">
             {user?.role === UserRole.CUSTOMER && (

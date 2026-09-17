@@ -69,6 +69,19 @@ export default defineConfig({
           branches: 80,
         },
         'frontend/src/store/cartStore.ts': { lines: 100, functions: 100, branches: 90 },
+        // Money moves here: the gateway's test-only guard, the pay lock, and
+        // the refund and expiry paths.
+        'services/payment-service/src/gateway/simulatedGateway.ts': { lines: 95, functions: 100, branches: 90 },
+        'services/payment-service/src/controllers/payment.controller.ts': {
+          lines: 90,
+          functions: 100,
+          branches: 75,
+        },
+        'services/payment-service/src/events/handlers.ts': { lines: 95, functions: 100, branches: 90 },
+        'services/order-service/src/events/paymentHandlers.ts': { lines: 95, functions: 100, branches: 90 },
+        // The city restriction: the regex-injection fix and nearest-city matching.
+        'services/restaurant-service/src/utils/cities.ts': { lines: 100, functions: 100, branches: 100 },
+        'frontend/src/utils/geo.ts': { lines: 100, functions: 100, branches: 100 },
       },
     },
   },

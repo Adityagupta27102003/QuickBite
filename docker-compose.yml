@@ -106,15 +106,19 @@ services:
     container_name: quickbite-gateway
     ports:
       - "3000:3000"
-    env_file:
-      - ./services/api-gateway/.env
     environment:
       JWT_SECRET: ${JWT_SECRET:?generate one with node scripts/generate-secrets.js}
+      USER_SERVICE_URL: http://user-service:3001
+      RESTAURANT_SERVICE_URL: http://restaurant-service:3002
+      ORDER_SERVICE_URL: http://order-service:3003
+      NOTIFICATION_SERVICE_URL: http://notification-service:3004
+      PAYMENT_SERVICE_URL: http://payment-service:3005
     depends_on:
       - user-service
       - restaurant-service
       - order-service
       - notification-service
+      - payment-service
     restart: unless-stopped
 
   user-service:
@@ -124,8 +128,6 @@ services:
     container_name: quickbite-user
     ports:
       - "3001:3001"
-    env_file:
-      - ./services/user-service/.env
     environment:
       # .env has localhost, for running `npm run dev` on the host; inside the
       # Docker network, services must be reached by their compose service name.
@@ -133,6 +135,8 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       JWT_SECRET: ${JWT_SECRET:?generate one with node scripts/generate-secrets.js}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?generate one with node scripts/generate-secrets.js}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-30d}
     depends_on:
       postgres:
         condition: service_healthy
@@ -147,8 +151,6 @@ services:
     container_name: quickbite-restaurant
     ports:
       - "3002:3002"
-    env_file:
-      - ./services/restaurant-service/.env
     environment:
       MONGODB_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongodb:27017/restaurant_service_db?authSource=admin
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
@@ -172,8 +174,6 @@ services:
     container_name: quickbite-order
     ports:
       - "3003:3003"
-    env_file:
-      - ./services/order-service/.env
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/order_service_db
       KAFKA_BROKERS: kafka:29092
@@ -195,8 +195,6 @@ services:
     container_name: quickbite-notification
     ports:
       - "3004:3004"
-    env_file:
-      - ./services/notification-service/.env
     environment:
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       KAFKA_BROKERS: kafka:29092
@@ -205,6 +203,25 @@ services:
       kafka:
         condition: service_healthy
       redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: services/payment-service/Dockerfile
+    container_name: quickbite-payment
+    ports:
+      - "3005:3005"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/payment_service_db
+      KAFKA_BROKERS: kafka:29092
+      JWT_SECRET: ${JWT_SECRET:?generate one with node scripts/generate-secrets.js}
+      PAYMENT_WINDOW_MINUTES: ${PAYMENT_WINDOW_MINUTES:-15}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
     restart: unless-stopped
 

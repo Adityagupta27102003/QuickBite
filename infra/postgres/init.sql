@@ -1,6 +1,8 @@
 -- Create separate databases per service (service isolation)
 CREATE DATABASE user_service_db;
 CREATE DATABASE order_service_db;
+-- payment-service creates its own tables at startup (services/payment-service/src/config/schema.ts).
+CREATE DATABASE payment_service_db;
 
 -- Users table (user-service)
 \c user_service_db;

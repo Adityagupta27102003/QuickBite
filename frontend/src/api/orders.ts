@@ -1,16 +1,18 @@
 import { apiFetch } from './client';
-import { Address, OrderStatus } from '@quickbite/shared';
+import { Address, OrderStatus, PaymentMethod } from '@quickbite/shared';
 import { Order, Paginated } from '../types';
 
 export interface PlaceOrderInput {
   restaurantId: string;
   items: { menuItemId: string; quantity: number }[];
   deliveryAddress: Address;
-  paymentMethod?: 'cod' | 'card' | 'upi';
+  paymentMethod?: PaymentMethod;
   notes?: string;
 }
 
-export function placeOrder(input: PlaceOrderInput): Promise<{ id: string; status: OrderStatus; totalAmount: number }> {
+export function placeOrder(
+  input: PlaceOrderInput
+): Promise<{ id: string; status: OrderStatus; totalAmount: number; paymentMethod: PaymentMethod }> {
   return apiFetch('/orders', { method: 'POST', body: JSON.stringify(input) });
 }
 

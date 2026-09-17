@@ -92,7 +92,7 @@ async function main() {
   check('gateway healthy', gateway.status === 'ok');
   // The gateway health payload lists the services it will route to; a typo in
   // one of those URLs is invisible until a request actually fails.
-  check('gateway knows all four services', Object.keys(gateway.services || {}).length === 4,
+  check('gateway knows all five services', Object.keys(gateway.services || {}).length === 5,
     Object.keys(gateway.services || {}).join(', '));
 
   // ─── auth: user-service + postgres + redis + JWT signing ───
@@ -174,6 +174,16 @@ async function main() {
   check('the listing is paginated', typeof listed.body.data.totalPages === 'number',
     `totalPages=${listed.body.data.totalPages}`);
 
+  // ─── city scoping ───
+  const cities = await api('/restaurants/cities');
+  const smokeCity = cities.body?.data?.find((c) => c.name === `SmokeCity${RUN}`);
+  check('the new city is offered in the location picker', smokeCity?.restaurantCount === 1,
+    `${cities.body?.data?.length} cities`);
+  // The city filter used to be a raw regex, so ".*" matched every restaurant.
+  const hostile = await api(`/restaurants?city=${encodeURIComponent('.*')}&limit=50`);
+  check('a regex in the city filter matches nothing', hostile.status === 200 && hostile.body.data.total === 0,
+    `${hostile.body?.data?.total} results`);
+
   // ─── order-service: talks to restaurant-service over HTTP, postgres, kafka ───
   console.log('\nOrdering');
   const tooSmall = await api('/orders', {
@@ -245,6 +255,118 @@ async function main() {
   const finalOrder = await api(`/orders/${orderId}`, { token: customer.token });
   check('the order reads back as delivered', finalOrder.body?.data?.status === 'delivered',
     finalOrder.body?.data?.status);
+
+  // Cash is collected at the door: payment-service captures it on order.delivered,
+  // and order-service mirrors that back onto the order.
+  let cashCaptured = false;
+  for (let attempt = 0; attempt < 15 && !cashCaptured; attempt++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const [p, o] = await Promise.all([
+      api(`/payments/order/${orderId}`, { token: customer.token }),
+      api(`/orders/${orderId}`, { token: customer.token }),
+    ]);
+    cashCaptured = p.body?.data?.status === 'captured' && o.body?.data?.payment_status === 'paid';
+  }
+  check('cash on delivery is marked collected once delivered', cashCaptured);
+
+  // ─── payment-service: card payment, decline, retry, refund ───
+  console.log('\nPayments');
+  const cardOrder = await api('/orders', {
+    method: 'POST',
+    token: customer.token,
+    body: {
+      restaurantId,
+      items: [{ menuItemId, quantity: 2 }],
+      deliveryAddress: { street: '2 Smoke St', city: `SmokeCity${RUN}`, pincode: '000000' },
+      paymentMethod: 'card',
+    },
+  });
+  check('a card order is accepted', cardOrder.status === 201, `HTTP ${cardOrder.status}`);
+  const cardOrderId = cardOrder.body?.data?.id;
+
+  // The payment record is created from order.placed, so it can take a moment.
+  let payment = null;
+  for (let attempt = 0; attempt < 20 && !payment; attempt++) {
+    const r = await api(`/payments/order/${cardOrderId}`, { token: customer.token });
+    if (r.status === 200) payment = r.body.data;
+    else await new Promise((res) => setTimeout(res, 500));
+  }
+  check('payment-service opened a payment for it', payment?.status === 'awaiting_payment',
+    payment?.status ?? 'never created');
+  check('the payment amount matches the order total', payment?.amount === 325, `${payment?.amount}`);
+
+  const earlyConfirm = await api(`/orders/${cardOrderId}/status`, {
+    method: 'PATCH',
+    token: owner.token,
+    body: { status: 'confirmed' },
+  });
+  check('the restaurant cannot accept an unpaid card order', earlyConfirm.status === 409,
+    `HTTP ${earlyConfirm.status}`);
+
+  const card = (number) => ({ method: 'card', card: { number, expiry: '12/35', cvv: '123' } });
+
+  const realCard = await api(`/payments/order/${cardOrderId}/pay`, {
+    method: 'POST',
+    token: customer.token,
+    body: card('4242 4242 4242 4242'),
+  });
+  check('a real card number is refused in test mode', realCard.status === 400, `HTTP ${realCard.status}`);
+
+  const declined = await api(`/payments/order/${cardOrderId}/pay`, {
+    method: 'POST',
+    token: customer.token,
+    body: card('4000 0000 0000 0002'),
+  });
+  check('a declining test card is declined', declined.status === 402 && declined.body?.data?.attempts === 1,
+    `HTTP ${declined.status}, attempts ${declined.body?.data?.attempts}`);
+
+  const paid = await api(`/payments/order/${cardOrderId}/pay`, {
+    method: 'POST',
+    token: customer.token,
+    body: card('4111 1111 1111 1111'),
+  });
+  check('a retry with a good card is captured', paid.status === 200 && paid.body?.data?.status === 'captured',
+    `HTTP ${paid.status}`);
+  check('only the last four digits are returned', paid.body?.data?.cardLast4 === '1111' &&
+    !JSON.stringify(paid.body).includes('4111111111111111'));
+
+  const again = await api(`/payments/order/${cardOrderId}/pay`, {
+    method: 'POST',
+    token: customer.token,
+    body: card('4111 1111 1111 1111'),
+  });
+  check('an already-paid order cannot be charged again', again.status === 409, `HTTP ${again.status}`);
+
+  let mirroredPaid = false;
+  for (let attempt = 0; attempt < 15 && !mirroredPaid; attempt++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const o = await api(`/orders/${cardOrderId}`, { token: customer.token });
+    mirroredPaid = o.body?.data?.payment_status === 'paid';
+  }
+  check('order-service learned of the payment over Kafka', mirroredPaid);
+
+  const confirmPaid = await api(`/orders/${cardOrderId}/status`, {
+    method: 'PATCH',
+    token: owner.token,
+    body: { status: 'confirmed' },
+  });
+  check('the restaurant can accept it once paid', confirmPaid.status === 200, `HTTP ${confirmPaid.status}`);
+
+  await api(`/orders/${cardOrderId}/status`, { method: 'PATCH', token: owner.token, body: { status: 'cancelled' } });
+  let refunded = false;
+  for (let attempt = 0; attempt < 15 && !refunded; attempt++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const [p, o] = await Promise.all([
+      api(`/payments/order/${cardOrderId}`, { token: customer.token }),
+      api(`/orders/${cardOrderId}`, { token: customer.token }),
+    ]);
+    refunded = p.body?.data?.status === 'refunded' && o.body?.data?.payment_status === 'refunded';
+  }
+  check('cancelling a paid order refunds it', refunded);
+
+  const strangerPayment = await api(`/payments/order/${cardOrderId}`, { token: otherCustomer.token });
+  check('another customer cannot see the payment', strangerPayment.status === 404,
+    `HTTP ${strangerPayment.status}`);
 
   // ─── reviews: order-service writes, restaurant-service aggregates over kafka ───
   console.log('\nReviews and rating aggregation');

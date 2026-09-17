@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
 import { Search, Star, Clock, Bike, MapPin, SearchX } from 'lucide-react';
+import { useLocationStore } from '../store/locationStore';
+import { CityChooser } from '../components/LocationPicker';
 import { listRestaurants } from '../api/restaurants';
 import { Input, Spinner, EmptyState, ErrorBanner, Chip, Button } from '../components/ui';
 import { FoodPlaceholder } from '../components/illustrations';
@@ -68,15 +70,23 @@ function RestaurantCard({ restaurant }: { restaurant: Restaurant }) {
 }
 
 export function RestaurantsPage() {
-  const [city, setCity] = useState('');
+  // Browsing is scoped to the customer's city: restaurants elsewhere cannot
+  // deliver to them, so showing those would only offer orders that fail.
+  const city = useLocationStore((s) => s.city);
   const [q, setQ] = useState('');
   const [cuisine, setCuisine] = useState<string | null>(null);
 
+  // A cuisine chosen in one city may not exist in the next, and its chip would
+  // be gone - leaving a filter with no way to clear it.
+  useEffect(() => setCuisine(null), [city]);
+
   // Separate, long-cached query purely to build the chip list, so the chips
   // stay stable while the (filtered, paginated) results change underneath.
+  // Scoped to the city too, so there is never a chip that leads nowhere.
   const { data: chipSource } = useQuery({
-    queryKey: ['restaurants', 'cuisine-options'],
-    queryFn: () => listRestaurants({ limit: 50 }),
+    queryKey: ['restaurants', 'cuisine-options', city],
+    queryFn: () => listRestaurants({ city: city!, limit: 50 }),
+    enabled: !!city,
     staleTime: 5 * 60 * 1000,
   });
 
@@ -91,9 +101,10 @@ export function RestaurantsPage() {
   const { data, isLoading, isError, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: ['restaurants', { city, q, cuisine }],
     initialPageParam: 1,
+    enabled: !!city,
     queryFn: ({ pageParam }) =>
       listRestaurants({
-        city: city || undefined,
+        city: city!,
         q: q || undefined,
         cuisine: cuisine || undefined,
         page: pageParam,
@@ -104,6 +115,25 @@ export function RestaurantsPage() {
 
   const restaurants = data?.pages.flatMap((p) => p.data) ?? [];
   const total = data?.pages[0]?.total ?? 0;
+
+  if (!city) {
+    return (
+      <div className="mx-auto max-w-xl space-y-6 py-4">
+        <div className="text-center">
+          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-100 text-brand-600">
+            <MapPin className="h-7 w-7" />
+          </span>
+          <h1 className="mt-4 text-2xl font-extrabold text-ink-900">Where are you ordering from?</h1>
+          <p className="mt-1 text-sm text-ink-500">
+            Restaurants only deliver within their own city, so we'll show you the ones that can reach you.
+          </p>
+        </div>
+        <div className="rounded-2xl bg-white p-6 shadow-card">
+          <CityChooser />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8">
@@ -122,7 +152,7 @@ export function RestaurantsPage() {
             Great food, delivered fast
           </h1>
           <p className="mt-2 text-sm text-white/80 sm:text-base">
-            Order from {total > 0 ? `${total} ` : ''}local restaurants near you.
+            {total > 0 ? `${total} restaurant${total === 1 ? '' : 's'}` : 'Restaurants'} delivering in {city}.
           </p>
 
           <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
@@ -133,15 +163,6 @@ export function RestaurantsPage() {
                 placeholder="Search restaurants or cuisines"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-              />
-            </div>
-            <div className="relative sm:w-48">
-              <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
-              <Input
-                className="border-transparent py-3 pl-10 shadow-sm"
-                placeholder="City"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
               />
             </div>
           </div>
@@ -173,7 +194,13 @@ export function RestaurantsPage() {
       {!isLoading && restaurants.length === 0 && (
         <EmptyState
           title="No restaurants found"
-          subtitle={cuisine ? `Nothing serving ${cuisine} here yet` : 'Try a different search or city'}
+          subtitle={
+            cuisine
+              ? `Nothing serving ${cuisine} in ${city} yet`
+              : q
+                ? `No matches in ${city}. Try a different search.`
+                : `No restaurants deliver in ${city} yet. Try another city from the location menu.`
+          }
           icon={SearchX}
         />
       )}

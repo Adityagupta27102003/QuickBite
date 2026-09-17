@@ -1,6 +1,9 @@
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Star, Clock, Plus, Soup, Bike, MapPin, ShoppingBag } from 'lucide-react';
+import { Star, Clock, Plus, Soup, Bike, MapPin, ShoppingBag, MapPinOff } from 'lucide-react';
+import { useLocationStore } from '../store/locationStore';
+import { useSwitchCity } from '../components/LocationPicker';
+import { sameCity } from '../utils/geo';
 import { getRestaurant, getMenu } from '../api/restaurants';
 import { useCartStore } from '../store/cartStore';
 import { Button, PageLoader, EmptyState, Chip } from '../components/ui';
@@ -67,6 +70,8 @@ export function RestaurantDetailPage() {
   const { id = '' } = useParams();
   const addItem = useCartStore((s) => s.addItem);
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
+  const city = useLocationStore((s) => s.city);
+  const { switchTo, wouldClearCart } = useSwitchCity();
 
   const { data: restaurant, isLoading: loadingRestaurant } = useQuery({
     queryKey: ['restaurant', id],
@@ -87,6 +92,9 @@ export function RestaurantDetailPage() {
   const categories = Object.keys(grouped);
   const shownCategories = activeCategory ? [activeCategory] : categories;
   const cover = restaurant.images[0];
+  // A deep link or an old tab can land here from another city. The page stays
+  // readable, but ordering is blocked: the restaurant cannot deliver there.
+  const outOfArea = !!city && !sameCity(restaurant.address.city, city);
 
   return (
     <div className="space-y-8">
@@ -148,6 +156,24 @@ export function RestaurantDetailPage() {
         </div>
       </section>
 
+      {outOfArea && (
+        <div
+          role="alert"
+          className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center"
+        >
+          <MapPinOff className="h-5 w-5 shrink-0 text-amber-600" />
+          <p className="flex-1 text-sm text-amber-900">
+            <strong>{restaurant.name}</strong> is in {restaurant.address.city} and can't deliver to {city}.
+            Switch city to order from it.
+          </p>
+          <Button size="sm" variant="outline" onClick={() => switchTo(restaurant.address.city, 'manual')}>
+            {wouldClearCart(restaurant.address.city)
+              ? `Switch to ${restaurant.address.city} (empties cart)`
+              : `Switch to ${restaurant.address.city}`}
+          </Button>
+        </div>
+      )}
+
       {/* ─── Category filter ─── */}
       {categories.length > 1 && (
         <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
@@ -176,7 +202,7 @@ export function RestaurantDetailPage() {
               <MenuItemRow
                 key={item._id}
                 item={item}
-                disabled={!item.isAvailable || !restaurant.isOpen}
+                disabled={!item.isAvailable || !restaurant.isOpen || outOfArea}
                 onAdd={() =>
                   addItem(restaurant._id, restaurant.name, {
                     menuItemId: item._id,

@@ -1,7 +1,7 @@
 import { useParams, Link } from 'react-router-dom';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ClipboardList, ArrowLeft, MapPin, Clock } from 'lucide-react';
-import { OrderStatus } from '@quickbite/shared';
+import { ClipboardList, ArrowLeft, MapPin, Clock, Hourglass, Wallet } from 'lucide-react';
+import { OrderStatus, PaymentMethod, PaymentStatus } from '@quickbite/shared';
 import { getRestaurantOrders, updateOrderStatus } from '../../api/orders';
 import { StatusBadge } from '../../components/StatusBadge';
 import { Card, Button, PageLoader, EmptyState, ErrorBanner, LoadMore } from '../../components/ui';
@@ -53,6 +53,12 @@ function OrderCard({
   advancing: boolean;
 }) {
   const next = NEXT_STATUS[order.status];
+  // The server refuses to confirm an online order nobody has paid for; say so
+  // here instead of offering a button that can only fail.
+  const awaitingPayment =
+    order.status === OrderStatus.PENDING &&
+    order.payment_method !== PaymentMethod.COD &&
+    order.payment_status !== PaymentStatus.PAID;
 
   return (
     <Card className="p-5">
@@ -77,10 +83,26 @@ function OrderCard({
         <div className="flex shrink-0 flex-col items-end gap-2">
           <span className="font-bold text-ink-900">₹{order.total_amount}</span>
           <StatusBadge status={order.status} />
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink-500">
+            <Wallet className="h-3.5 w-3.5" />
+            {order.payment_method === PaymentMethod.COD
+              ? 'Cash on delivery'
+              : order.payment_status === PaymentStatus.PAID
+                ? 'Paid online'
+                : order.payment_status === PaymentStatus.REFUNDED
+                  ? 'Refunded'
+                  : 'Not paid yet'}
+          </span>
         </div>
       </div>
 
-      {next && (
+      {next && awaitingPayment && (
+        <div className="mt-4 flex items-center gap-2 border-t border-ink-100 pt-4 text-sm font-semibold text-amber-700">
+          <Hourglass className="h-4 w-4" />
+          Waiting for the customer to pay - you can accept it once it's paid.
+        </div>
+      )}
+      {next && !awaitingPayment && (
         <div className="mt-4 border-t border-ink-100 pt-4">
           <Button loading={advancing} onClick={() => onAdvance(next.status)}>
             {next.label}

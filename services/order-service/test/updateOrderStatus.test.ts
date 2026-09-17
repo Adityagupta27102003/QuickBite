@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { OrderStatus, UserRole, KAFKA_TOPICS } from '@quickbite/shared';
+import { OrderStatus, UserRole, KAFKA_TOPICS, PaymentMethod, PaymentStatus } from '@quickbite/shared';
 import { mockResponse, mockRequest, CUSTOMER, OTHER_CUSTOMER, OWNER, DRIVER } from './helpers';
 
 vi.mock('../src/config/db', () => ({ query: vi.fn(), getClient: vi.fn(), default: {} }));
@@ -23,6 +23,9 @@ function order(overrides: Record<string, unknown> = {}) {
     restaurant_id: 'rest-1',
     status: OrderStatus.PENDING,
     driver_id: null,
+    // The column defaults: an order is cash on delivery unless it says otherwise.
+    payment_method: PaymentMethod.COD,
+    payment_status: PaymentStatus.PENDING,
     ...overrides,
   };
 }
@@ -107,6 +110,80 @@ describe('updateOrderStatus - transition legality', () => {
     await updateOrderStatus(req, res);
 
     expect(status()).toBe(409);
+  });
+});
+
+describe('updateOrderStatus - payment gate', () => {
+  // The kitchen must not start cooking an online order nobody has paid for -
+  // the customer can abandon payment, and the food would be wasted.
+  it.each([PaymentMethod.CARD, PaymentMethod.UPI])('409s confirming an unpaid %s order', async (method) => {
+    arrange(order({ payment_method: method, payment_status: PaymentStatus.PENDING }));
+    const req = mockRequest({ user: OWNER, params: { id: ORDER_ID }, body: { status: OrderStatus.CONFIRMED } });
+    const { res, status, body } = mockResponse();
+
+    await updateOrderStatus(req, res);
+
+    expect(status()).toBe(409);
+    expect(body().error).toMatch(/complete payment/i);
+    expect(publishEvent).not.toHaveBeenCalled();
+  });
+
+  it('409s confirming an online order whose payment failed', async () => {
+    arrange(order({ payment_method: PaymentMethod.CARD, payment_status: PaymentStatus.FAILED }));
+    const req = mockRequest({ user: OWNER, params: { id: ORDER_ID }, body: { status: OrderStatus.CONFIRMED } });
+    const { res, status } = mockResponse();
+
+    await updateOrderStatus(req, res);
+
+    expect(status()).toBe(409);
+  });
+
+  it('confirms an online order once it is paid', async () => {
+    arrange(order({ payment_method: PaymentMethod.CARD, payment_status: PaymentStatus.PAID }));
+    const req = mockRequest({ user: OWNER, params: { id: ORDER_ID }, body: { status: OrderStatus.CONFIRMED } });
+    const { res, status } = mockResponse();
+
+    await updateOrderStatus(req, res);
+
+    expect(status()).toBe(200);
+  });
+
+  // Cash is collected at the door, so there is nothing to wait for.
+  it('confirms a cash order straight away', async () => {
+    arrange(order({ payment_method: PaymentMethod.COD, payment_status: PaymentStatus.PENDING }));
+    const req = mockRequest({ user: OWNER, params: { id: ORDER_ID }, body: { status: OrderStatus.CONFIRMED } });
+    const { res, status } = mockResponse();
+
+    await updateOrderStatus(req, res);
+
+    expect(status()).toBe(200);
+  });
+
+  // An unpaid order must still be cancellable - by the customer walking away,
+  // or by a restaurant that cannot fulfil it.
+  it.each([
+    ['the customer', CUSTOMER],
+    ['the owner', OWNER],
+  ])('lets %s cancel an unpaid online order', async (_label, user) => {
+    arrange(order({ payment_method: PaymentMethod.CARD, payment_status: PaymentStatus.PENDING }));
+    const req = mockRequest({ user, params: { id: ORDER_ID }, body: { status: OrderStatus.CANCELLED } });
+    const { res, status } = mockResponse();
+
+    await updateOrderStatus(req, res);
+
+    expect(status()).toBe(200);
+  });
+
+  // Ownership is checked first, so a stranger learns nothing about payment state.
+  it('still 403s a non-owner before revealing the payment state', async () => {
+    arrange(order({ payment_method: PaymentMethod.CARD, payment_status: PaymentStatus.PENDING }));
+    vi.mocked(getRestaurant).mockResolvedValue({ _id: 'rest-1', ownerId: 'someone-else' } as never);
+    const req = mockRequest({ user: OWNER, params: { id: ORDER_ID }, body: { status: OrderStatus.CONFIRMED } });
+    const { res, status } = mockResponse();
+
+    await updateOrderStatus(req, res);
+
+    expect(status()).toBe(403);
   });
 });
 

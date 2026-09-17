@@ -1,10 +1,14 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, MapPin, StickyNote, Wallet, XCircle, Star } from 'lucide-react';
-import { OrderStatus } from '@quickbite/shared';
+import { ArrowLeft, MapPin, StickyNote, Wallet, XCircle, Star, Clock, CreditCard } from 'lucide-react';
+import { OrderStatus, PaymentMethod, PaymentRecordStatus, UserRole } from '@quickbite/shared';
 import { getOrder, updateOrderStatus } from '../api/orders';
 import { submitReview, getMyReviewedOrderIds } from '../api/reviews';
+import { getPaymentForOrder } from '../api/payments';
+import { useAuthStore } from '../store/authStore';
+import { useCountdown, formatCountdown } from '../hooks/useCountdown';
+import { PaymentStatusPill, describePayment, isPayable } from '../components/PaymentStatus';
 import { StatusBadge } from '../components/StatusBadge';
 import { OrderTimeline } from '../components/OrderTimeline';
 import { StarPicker } from '../components/StarRating';
@@ -75,10 +79,31 @@ export function OrderDetailPage() {
   const { id = '' } = useParams();
   const queryClient = useQueryClient();
   const { data: order, isLoading } = useQuery({ queryKey: ['orders', id], queryFn: () => getOrder(id) });
+  const role = useAuthStore((s) => s.user?.role);
+  const isCustomer = role === UserRole.CUSTOMER;
   const { data: reviewedIds } = useQuery({
     queryKey: ['reviews', 'mine'],
     queryFn: getMyReviewedOrderIds,
+    enabled: isCustomer,
   });
+  // Payment detail is the customer's own; owners and drivers see the summary
+  // already mirrored onto the order.
+  const { data: payment } = useQuery({
+    queryKey: ['payments', id],
+    queryFn: () => getPaymentForOrder(id),
+    enabled: isCustomer && !!order,
+    // A just-placed order's payment is created asynchronously, so a 404 is
+    // worth retrying for a moment. Orders from before payments existed have
+    // no record at all, and retrying those would only waste requests.
+    retry: (count, err) =>
+      err instanceof ApiError &&
+      err.status === 404 &&
+      count < 10 &&
+      !!order &&
+      Date.now() - new Date(order.created_at).getTime() < 2 * 60 * 1000,
+    retryDelay: 800,
+  });
+  const remainingMs = useCountdown(payment?.expiresAt);
 
   const cancelMutation = useMutation({
     mutationFn: () => updateOrderStatus(id, OrderStatus.CANCELLED),
@@ -89,7 +114,8 @@ export function OrderDetailPage() {
   if (!order) return <EmptyState title="Order not found" />;
 
   const itemTotal = order.items.reduce((sum, i) => sum + i.price * i.quantity, 0);
-  const canCancel = order.status === OrderStatus.PENDING;
+  const canCancel = isCustomer && order.status === OrderStatus.PENDING;
+  const awaitingPayment = isCustomer && order.status === OrderStatus.PENDING && isPayable(payment);
   const canReview = order.status === OrderStatus.DELIVERED && !reviewedIds?.includes(order.id);
 
   return (
@@ -109,6 +135,34 @@ export function OrderDetailPage() {
         </div>
         <StatusBadge status={order.status} />
       </div>
+
+      {/* ─── Unpaid online order ─── */}
+      {awaitingPayment && payment && (
+        <Card className="flex flex-col gap-4 border border-amber-200 bg-amber-50/70 p-5 sm:flex-row sm:items-center">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+            <CreditCard className="h-5 w-5" />
+          </span>
+          <div className="flex-1">
+            <p className="font-bold text-ink-900">
+              {payment.status === PaymentRecordStatus.FAILED ? 'Your payment didn\'t go through' : 'Waiting for your payment'}
+            </p>
+            <p className="mt-0.5 text-sm text-ink-600">
+              {payment.status === PaymentRecordStatus.FAILED && payment.failureReason
+                ? `${payment.failureReason} `
+                : 'The restaurant starts on your order once it is paid. '}
+              {remainingMs > 0 && (
+                <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
+                  <Clock className="h-3.5 w-3.5" />
+                  {formatCountdown(remainingMs)} left
+                </span>
+              )}
+            </p>
+          </div>
+          <Link to={`/orders/${order.id}/pay`}>
+            <Button>{payment.status === PaymentRecordStatus.FAILED ? 'Try again' : 'Pay'} ₹{payment.amount}</Button>
+          </Link>
+        </Card>
+      )}
 
       {/* ─── Review prompt (delivered, not yet reviewed) ─── */}
       {canReview && <ReviewPrompt orderId={order.id} />}
@@ -133,6 +187,8 @@ export function OrderDetailPage() {
             )}
             <p className="mb-3 text-sm text-ink-500">
               You can still cancel while the restaurant hasn't confirmed your order.
+              {payment?.status === PaymentRecordStatus.CAPTURED &&
+                ` You'll be refunded to ${describePayment(payment)}.`}
             </p>
             <Button variant="danger" loading={cancelMutation.isPending} onClick={() => cancelMutation.mutate()}>
               <XCircle className="h-4 w-4" />
@@ -191,14 +247,26 @@ export function OrderDetailPage() {
         </Card>
 
         <Card className="p-5">
-          <p className="flex items-center gap-2 text-sm font-bold text-ink-900">
-            <Wallet className="h-4 w-4 text-brand-600" />
-            Payment
+          <p className="flex items-center justify-between gap-2 text-sm font-bold text-ink-900">
+            <span className="flex items-center gap-2">
+              <Wallet className="h-4 w-4 text-brand-600" />
+              Payment
+            </span>
+            {payment && <PaymentStatusPill status={payment.status} />}
           </p>
           <p className="mt-2 text-sm text-ink-600">
-            {order.payment_method === 'cod' ? 'Cash on delivery' : order.payment_method.toUpperCase()}
-            <span className="ml-1.5 text-ink-400">({order.payment_status})</span>
+            {payment
+              ? describePayment(payment)
+              : order.payment_method === PaymentMethod.COD
+                ? 'Cash on delivery'
+                : order.payment_method.toUpperCase()}
+            {!payment && <span className="ml-1.5 text-ink-400">({order.payment_status})</span>}
           </p>
+          {payment?.status === PaymentRecordStatus.REFUNDED && payment.refundedAt && (
+            <p className="mt-1 text-xs text-ink-500">
+              Refunded {new Date(payment.refundedAt).toLocaleString()}
+            </p>
+          )}
         </Card>
 
         {order.notes && (

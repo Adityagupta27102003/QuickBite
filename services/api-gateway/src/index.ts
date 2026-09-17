@@ -17,6 +17,7 @@ const SERVICES = {
   restaurant: process.env.RESTAURANT_SERVICE_URL || 'http://localhost:3002',
   order: process.env.ORDER_SERVICE_URL || 'http://localhost:3003',
   notification: process.env.NOTIFICATION_SERVICE_URL || 'http://localhost:3004',
+  payment: process.env.PAYMENT_SERVICE_URL || 'http://localhost:3005',
 };
 
 // express-http-proxy's default path resolver uses req.url, which Express has
@@ -53,6 +54,7 @@ app.use('/api/v1/menus', limiter, proxyTo(SERVICES.restaurant));
 app.use('/api/v1/orders', limiter, proxyTo(SERVICES.order));
 app.use('/api/v1/reviews', limiter, proxyTo(SERVICES.order));
 app.use('/api/v1/notifications', limiter, proxyTo(SERVICES.notification));
+app.use('/api/v1/payments', limiter, proxyTo(SERVICES.payment));
 app.use('/uploads', proxyTo(SERVICES.restaurant));
 
 // ─── Health ───────────────────────────────────────────────────────

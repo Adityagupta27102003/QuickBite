@@ -23,6 +23,9 @@ export function useNotificationSocket(onMessage?: (n: AppNotification) => void) 
         const notification = JSON.parse(event.data) as AppNotification;
         queryClient.invalidateQueries({ queryKey: ['notifications'] });
         queryClient.invalidateQueries({ queryKey: ['orders'] });
+        // Payment outcomes arrive the same way; a refund or an expiry changes
+        // what the order and payment pages should show.
+        queryClient.invalidateQueries({ queryKey: ['payments'] });
         onMessageRef.current?.(notification);
       } catch {
         // ignore malformed messages

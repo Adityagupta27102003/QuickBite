@@ -1,4 +1,4 @@
-import { Address, OrderStatus } from '@quickbite/shared';
+import { Address, OrderStatus, PaymentMethod, PaymentRecordStatus, PaymentStatus } from '@quickbite/shared';
 
 export interface Restaurant {
   _id: string;
@@ -64,8 +64,8 @@ export interface Order {
   total_amount: number;
   delivery_fee: number;
   delivery_address: Address;
-  payment_status: string;
-  payment_method: string;
+  payment_status: PaymentStatus;
+  payment_method: PaymentMethod;
   notes: string | null;
   created_at: string;
   updated_at: string;
@@ -111,4 +111,42 @@ export interface Paginated<T> {
   page: number;
   limit: number;
   totalPages: number;
+}
+
+/** payment-service's view of an order's payment. */
+export interface Payment {
+  id: string;
+  orderId: string;
+  amount: number;
+  currency: string;
+  method: PaymentMethod;
+  status: PaymentRecordStatus;
+  cardBrand: string | null;
+  cardLast4: string | null;
+  upiVpaMasked: string | null;
+  failureReason: string | null;
+  attempts: number;
+  attemptsRemaining: number;
+  expiresAt: string | null;
+  capturedAt: string | null;
+  refundedAt: string | null;
+  createdAt: string;
+  testMode: boolean;
+}
+
+export interface TestInstrument {
+  method: PaymentMethod.CARD | PaymentMethod.UPI;
+  value: string;
+  label: string;
+  outcome: 'success' | 'declined';
+}
+
+/** A city with restaurants, for the location picker. */
+export interface City {
+  key: string;
+  name: string;
+  restaurantCount: number;
+  openCount: number;
+  lat: number | null;
+  lng: number | null;
 }

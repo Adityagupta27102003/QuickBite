@@ -4,7 +4,16 @@ import { query, getClient } from '../config/db';
 import { publishEvent } from '../config/kafka';
 import { getRestaurant, getMenuItems } from '../utils/restaurantClient';
 import { getAllowedRoles } from '../utils/stateMachine';
-import { successResponse, errorResponse, OrderStatus, UserRole, KAFKA_TOPICS, JwtPayload } from '@quickbite/shared';
+import {
+  successResponse,
+  errorResponse,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+  UserRole,
+  KAFKA_TOPICS,
+  JwtPayload,
+} from '@quickbite/shared';
 import { AuthRequest } from '../middleware/auth.middleware';
 
 interface OrderRow {
@@ -46,7 +55,7 @@ const PlaceOrderSchema = z.object({
     )
     .min(1),
   deliveryAddress: AddressSchema,
-  paymentMethod: z.enum(['cod', 'card', 'upi']).optional().default('cod'),
+  paymentMethod: z.nativeEnum(PaymentMethod).optional().default(PaymentMethod.COD),
   notes: z.string().max(500).optional(),
 });
 
@@ -228,13 +237,19 @@ export async function placeOrder(req: AuthRequest, res: Response) {
         items: orderItems.map(({ menuItemId, name, quantity, price }) => ({ menuItemId, name, quantity, price })),
         totalAmount,
         deliveryAddress,
+        paymentMethod,
         timestamp: new Date().toISOString(),
       };
       publishEvent(KAFKA_TOPICS.ORDER_PLACED, event).catch((err) => console.error('Kafka publish error:', err));
 
       return res
         .status(201)
-        .json(successResponse({ id: orderId, status: OrderStatus.PENDING, totalAmount, items: orderItems }, 'Order placed successfully'));
+        .json(
+          successResponse(
+            { id: orderId, status: OrderStatus.PENDING, totalAmount, paymentMethod, items: orderItems },
+            'Order placed successfully'
+          )
+        );
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
@@ -391,6 +406,16 @@ export async function updateOrderStatus(req: AuthRequest, res: Response) {
       if (!restaurant || restaurant.ownerId !== req.user!.userId) {
         return res.status(403).json(errorResponse('You do not own this restaurant'));
       }
+    }
+    // An online order is only real once it is paid. Cash orders are paid at the
+    // door, so they can be accepted straight away. Checked after ownership, so
+    // someone who does not own the restaurant still gets a 403, not a hint.
+    if (
+      nextStatus === OrderStatus.CONFIRMED &&
+      order.payment_method !== PaymentMethod.COD &&
+      order.payment_status !== PaymentStatus.PAID
+    ) {
+      return res.status(409).json(errorResponse('Waiting for the customer to complete payment'));
     }
     if (req.user!.role === UserRole.DRIVER && nextStatus === OrderStatus.DELIVERED && order.driver_id !== req.user!.userId) {
       return res.status(403).json(errorResponse('Only the driver who picked up this order can mark it delivered'));

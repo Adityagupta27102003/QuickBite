@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { OrderStatus, KAFKA_TOPICS } from '@quickbite/shared';
+import { OrderStatus, KAFKA_TOPICS, PaymentMethod } from '@quickbite/shared';
 import { mockResponse, mockRequest, mockPgClient, CUSTOMER } from './helpers';
 
 // Mocked before importing the controller: the real db module builds a pg Pool
@@ -385,6 +385,29 @@ describe('placeOrder - transaction handling', () => {
 
     expect(client.release).toHaveBeenCalled();
   });
+});
+
+describe('placeOrder - payment method', () => {
+  it.each([PaymentMethod.CARD, PaymentMethod.UPI, PaymentMethod.COD])(
+    'records %s on the order and in order.placed',
+    async (method) => {
+      const { client } = arrangeSuccessfulInsert();
+      const req = mockRequest({ user: CUSTOMER, body: orderBody({ paymentMethod: method }) });
+      const { res, status, body } = mockResponse();
+
+      await placeOrder(req, res);
+
+      expect(status()).toBe(201);
+      expect(body().data.paymentMethod).toBe(method);
+      const insert = client.query.mock.calls.find(([text]) => String(text).includes('INSERT INTO orders'));
+      expect(insert?.[1]).toContain(method);
+      // payment-service decides between awaiting payment and cash from this.
+      expect(publishEvent).toHaveBeenCalledWith(
+        KAFKA_TOPICS.ORDER_PLACED,
+        expect.objectContaining({ paymentMethod: method })
+      );
+    }
+  );
 });
 
 describe('placeOrder - event publishing', () => {

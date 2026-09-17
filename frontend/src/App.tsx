@@ -11,6 +11,7 @@ import { RestaurantDetailPage } from './pages/RestaurantDetailPage';
 import { CartPage } from './pages/CartPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { OrderDetailPage } from './pages/OrderDetailPage';
+import { PaymentPage } from './pages/PaymentPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { MyRestaurantsPage } from './pages/owner/MyRestaurantsPage';
@@ -77,6 +78,14 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <OrderDetailPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/orders/:id/pay"
+              element={
+                <ProtectedRoute roles={[UserRole.CUSTOMER]}>
+                  <PaymentPage />
                 </ProtectedRoute>
               }
             />

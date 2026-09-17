@@ -1,6 +1,6 @@
 import { apiFetch, apiUpload } from './client';
 import { Address } from '@quickbite/shared';
-import { Restaurant, MenuItem, Paginated } from '../types';
+import { Restaurant, MenuItem, Paginated, City } from '../types';
 
 export interface RestaurantListParams {
   city?: string;
@@ -21,6 +21,10 @@ function toQueryString(params: object): string {
 
 export function listRestaurants(params: RestaurantListParams = {}): Promise<Paginated<Restaurant>> {
   return apiFetch(`/restaurants${toQueryString(params)}`);
+}
+
+export function getCities(): Promise<City[]> {
+  return apiFetch('/restaurants/cities');
 }
 
 export function getRestaurant(id: string): Promise<Restaurant> {

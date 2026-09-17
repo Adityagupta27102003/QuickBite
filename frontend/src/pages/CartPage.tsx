@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Minus, Plus, Trash2, ShoppingCart, Store, MapPin, Check } from 'lucide-react';
+import { Minus, Plus, Trash2, ShoppingCart, Store, MapPin, Check, Banknote, CreditCard, Smartphone } from 'lucide-react';
+import { PaymentMethod } from '@quickbite/shared';
+import { useLocationStore } from '../store/locationStore';
+import { sameCity } from '../utils/geo';
 import { useCartStore } from '../store/cartStore';
 import { placeOrder } from '../api/orders';
 import { getAddresses, addAddress } from '../api/addresses';
@@ -11,14 +14,24 @@ import { ApiError, assetUrl } from '../api/client';
 
 const NEW_ADDRESS = 'new';
 
+const PAYMENT_OPTIONS = [
+  { method: PaymentMethod.CARD, label: 'Card', hint: 'Credit or debit', icon: CreditCard },
+  { method: PaymentMethod.UPI, label: 'UPI', hint: 'Any UPI app', icon: Smartphone },
+  { method: PaymentMethod.COD, label: 'Cash', hint: 'Pay on delivery', icon: Banknote },
+];
+
 export function CartPage() {
   const { restaurantId, restaurantName, items, updateQuantity, removeItem, clear } = useCartStore();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
+  const deliveryCity = useLocationStore((s) => s.city);
   const [selectedId, setSelectedId] = useState<string>(NEW_ADDRESS);
   const [street, setStreet] = useState('');
-  const [city, setCity] = useState('');
+  // The cart holds one restaurant from the city being browsed, so a new
+  // address starts in that city.
+  const [city, setCity] = useState(deliveryCity ?? '');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(PaymentMethod.CARD);
   const [pincode, setPincode] = useState('');
   const [label, setLabel] = useState('home');
   const [saveAddress, setSaveAddress] = useState(true);
@@ -29,12 +42,18 @@ export function CartPage() {
     queryFn: getAddresses,
   });
 
-  // Pre-select the default (or first) saved address once they load.
+  // Only addresses in the delivery city can receive this order; the others are
+  // shown but cannot be picked, rather than failing at checkout.
+  const deliverable = (a: { city: string }) => !deliveryCity || sameCity(a.city, deliveryCity);
+
+  // Pre-select the default (or first) saved address in this city once they load.
   useEffect(() => {
     if (addresses && addresses.length > 0 && selectedId === NEW_ADDRESS) {
-      setSelectedId((addresses.find((a) => a.is_default) ?? addresses[0]).id);
+      const inCity = addresses.filter((a) => !deliveryCity || sameCity(a.city, deliveryCity));
+      const preferred = inCity.find((a) => a.is_default) ?? inCity[0];
+      if (preferred) setSelectedId(preferred.id);
     }
-  }, [addresses, selectedId]);
+  }, [addresses, selectedId, deliveryCity]);
 
   const subtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
   const chosen = addresses?.find((a) => a.id === selectedId);
@@ -62,12 +81,15 @@ export function CartPage() {
         restaurantId: restaurantId!,
         items: items.map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity })),
         deliveryAddress,
+        paymentMethod,
         notes: notes || undefined,
       });
     },
     onSuccess: (order) => {
       clear();
-      navigate(`/orders/${order.id}`);
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+      // An online order is not sent to the kitchen until it is paid.
+      navigate(order.paymentMethod === PaymentMethod.COD ? `/orders/${order.id}` : `/orders/${order.id}/pay`);
     },
   });
 
@@ -171,7 +193,9 @@ export function CartPage() {
                 <button
                   key={a.id}
                   onClick={() => setSelectedId(a.id)}
-                  className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition-colors ${
+                  disabled={!deliverable(a)}
+                  title={deliverable(a) ? undefined : `Outside ${deliveryCity}`}
+                  className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                     selectedId === a.id
                       ? 'border-brand-400 bg-brand-50'
                       : 'border-ink-200 bg-white hover:border-ink-300'
@@ -188,6 +212,11 @@ export function CartPage() {
                       {a.is_default && (
                         <span className="rounded-full bg-ink-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-ink-500">
                           Default
+                        </span>
+                      )}
+                      {!deliverable(a) && (
+                        <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-700">
+                          Outside {deliveryCity}
                         </span>
                       )}
                     </span>
@@ -219,7 +248,10 @@ export function CartPage() {
               <Field label="Street address">
                 <Input required value={street} onChange={(e) => setStreet(e.target.value)} placeholder="12 MG Road" />
               </Field>
-              <Field label="City" hint="Must match the restaurant's city">
+              <Field
+                label="City"
+                hint={deliveryCity ? `We can only deliver within ${deliveryCity}` : "Must match the restaurant's city"}
+              >
                 <Input required value={city} onChange={(e) => setCity(e.target.value)} placeholder="Pune" />
               </Field>
               <Field label="Pincode">
@@ -248,6 +280,35 @@ export function CartPage() {
             <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ring the bell twice" />
           </Field>
 
+          <fieldset className="space-y-2 border-t border-ink-100 pt-4">
+            <legend className="mb-2 text-sm font-bold text-ink-900">Pay with</legend>
+            <div className="grid grid-cols-3 gap-2">
+              {PAYMENT_OPTIONS.map(({ method, label, hint, icon: Icon }) => {
+                const active = paymentMethod === method;
+                return (
+                  <label
+                    key={method}
+                    className={`flex cursor-pointer flex-col items-center gap-1 rounded-xl border p-3 text-center transition-colors ${
+                      active ? 'border-brand-400 bg-brand-50' : 'border-ink-200 bg-white hover:border-ink-300'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="payment-method"
+                      value={method}
+                      checked={active}
+                      onChange={() => setPaymentMethod(method)}
+                      className="sr-only"
+                    />
+                    <Icon className={`h-5 w-5 ${active ? 'text-brand-600' : 'text-ink-400'}`} />
+                    <span className="text-sm font-bold text-ink-900">{label}</span>
+                    <span className="text-[11px] leading-tight text-ink-500">{hint}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+
           <div className="space-y-2 border-t border-ink-100 pt-4 text-sm">
             <div className="flex justify-between text-ink-600">
               <span>Subtotal</span>
@@ -269,7 +330,7 @@ export function CartPage() {
             disabled={!canSubmit}
             onClick={() => mutation.mutate()}
           >
-            Place order · ₹{subtotal.toFixed(2)}
+            {paymentMethod === PaymentMethod.COD ? 'Place order' : 'Continue to payment'} · ₹{subtotal.toFixed(2)}
           </Button>
         </Card>
       </div>

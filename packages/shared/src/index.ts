@@ -16,11 +16,42 @@ export enum OrderStatus {
   CANCELLED = 'cancelled',
 }
 
+/** The payment state mirrored onto an order row, owned by order-service. */
 export enum PaymentStatus {
   PENDING = 'pending',
   PAID = 'paid',
   FAILED = 'failed',
   REFUNDED = 'refunded',
+}
+
+export enum PaymentMethod {
+  COD = 'cod',
+  CARD = 'card',
+  UPI = 'upi',
+}
+
+/**
+ * The full lifecycle of a payment record, owned by payment-service. Richer than
+ * PaymentStatus because it distinguishes states the order does not care about
+ * (a retryable failure versus an expired one, cash not yet collected).
+ */
+export enum PaymentRecordStatus {
+  /** Card/UPI order placed; waiting for the customer to pay. */
+  AWAITING_PAYMENT = 'awaiting_payment',
+  /** A charge is in flight. Held briefly so a double submit cannot charge twice. */
+  PROCESSING = 'processing',
+  /** Money taken - by the gateway, or in cash at the door. */
+  CAPTURED = 'captured',
+  /** The last attempt was declined. Retryable until the payment expires. */
+  FAILED = 'failed',
+  /** Never paid within the payment window; the order is cancelled. */
+  EXPIRED = 'expired',
+  /** Captured, then the order was cancelled and the money returned. */
+  REFUNDED = 'refunded',
+  /** Cash on delivery, not yet collected. */
+  COD_PENDING = 'cod_pending',
+  /** Cancelled before any money moved, so there is nothing to refund. */
+  CANCELLED = 'cancelled',
 }
 
 // ─── Kafka Topics ─────────────────────────────────────────────────
@@ -35,6 +66,10 @@ export const KAFKA_TOPICS = {
   ORDER_CANCELLED: 'order.cancelled',
   NOTIFICATION_SEND: 'notification.send',
   REVIEW_SUBMITTED: 'review.submitted',
+  PAYMENT_SUCCEEDED: 'payment.succeeded',
+  PAYMENT_FAILED: 'payment.failed',
+  PAYMENT_REFUNDED: 'payment.refunded',
+  PAYMENT_EXPIRED: 'payment.expired',
 } as const;
 
 // ─── Kafka Event Payloads ─────────────────────────────────────────
@@ -51,6 +86,8 @@ export interface OrderPlacedEvent {
   }[];
   totalAmount: number;
   deliveryAddress: Address;
+  /** payment-service needs this to decide between awaiting payment and cash on delivery. */
+  paymentMethod: PaymentMethod;
   timestamp: string;
 }
 
@@ -77,9 +114,26 @@ export interface ReviewSubmittedEvent {
   timestamp: string;
 }
 
+/**
+ * Published by payment-service for every payment outcome and consumed by
+ * order-service, which mirrors it onto the order. The amount always comes from
+ * the order.placed event, never from a client request.
+ */
+export interface PaymentEvent {
+  paymentId: string;
+  orderId: string;
+  userId: string;
+  restaurantId: string;
+  amount: number;
+  method: PaymentMethod;
+  /** Present on payment.failed. */
+  reason?: string;
+  timestamp: string;
+}
+
 export interface NotificationEvent {
   userId: string;
-  type: 'order_update' | 'promo' | 'system';
+  type: 'order_update' | 'payment' | 'promo' | 'system';
   title: string;
   message: string;
   metadata?: Record<string, unknown>;

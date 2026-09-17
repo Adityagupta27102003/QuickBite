@@ -14,6 +14,7 @@ import {
   getListVersion,
   bumpListVersion,
 } from '../utils/cache';
+import { cityKey, cityMatcher, coordinatesFor } from '../utils/cities';
 
 // ─── Validation Schemas ───────────────────────────────────────────
 
@@ -68,7 +69,7 @@ export async function listRestaurants(req: AuthRequest, res: Response) {
     if (cached) return res.json(JSON.parse(cached));
 
     const filter: Record<string, unknown> = { isOpen: true };
-    if (city) filter['address.city'] = new RegExp(`^${city}$`, 'i');
+    if (city) filter['address.city'] = cityMatcher(city);
     if (cuisine) filter.cuisine = { $in: cuisine.split(',').map((c) => c.trim()) };
     if (q) filter.$text = { $search: q };
 
@@ -90,6 +91,51 @@ export async function listRestaurants(req: AuthRequest, res: Response) {
     return res.json(payload);
   } catch (err) {
     console.error('listRestaurants error:', err);
+    return res.status(500).json(errorResponse('Internal server error'));
+  }
+}
+
+/**
+ * The cities that currently have restaurants, for the location picker. Cities
+ * are grouped case-insensitively - "Pune" and "pune " are the same place to a
+ * customer and to order-service's delivery check.
+ */
+export async function listCities(_req: AuthRequest, res: Response) {
+  try {
+    const version = await getListVersion();
+    const cacheKey = `restaurants:cities:v${version}`;
+    const cached = await redis.get(cacheKey);
+    if (cached) return res.json(JSON.parse(cached));
+
+    const groups = await Restaurant.aggregate<{ _id: string; name: string; restaurantCount: number; openCount: number }>([
+      {
+        $group: {
+          _id: { $toLower: { $trim: { input: '$address.city' } } },
+          name: { $first: { $trim: { input: '$address.city' } } },
+          restaurantCount: { $sum: 1 },
+          openCount: { $sum: { $cond: ['$isOpen', 1, 0] } },
+        },
+      },
+      { $sort: { name: 1 } },
+    ]);
+
+    const cities = groups.map((g) => {
+      const coordinates = coordinatesFor(g._id);
+      return {
+        key: cityKey(g._id),
+        name: g.name,
+        restaurantCount: g.restaurantCount,
+        openCount: g.openCount,
+        lat: coordinates?.lat ?? null,
+        lng: coordinates?.lng ?? null,
+      };
+    });
+
+    const payload = successResponse(cities);
+    await redis.setex(cacheKey, LIST_TTL, JSON.stringify(payload));
+    return res.json(payload);
+  } catch (err) {
+    console.error('listCities error:', err);
     return res.status(500).json(errorResponse('Internal server error'));
   }
 }

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { UserRole } from '@quickbite/shared';
 import {
   listRestaurants,
+  listCities,
   getRestaurant,
   getMyRestaurants,
   createRestaurant,
@@ -24,6 +25,7 @@ const ownerOnly = [authenticate, requireRole(UserRole.RESTAURANT_OWNER)];
 
 // Restaurant routes
 router.get('/restaurants', listRestaurants);
+router.get('/restaurants/cities', listCities);
 router.get('/restaurants/mine', ...ownerOnly, getMyRestaurants);
 router.post('/restaurants', ...ownerOnly, createRestaurant);
 router.get('/restaurants/:id', getRestaurant);

@@ -5,45 +5,61 @@ A production-grade microservices food delivery platform built with React, TypeSc
 ## Architecture
 
 ```
-                                   ┌──────────┐
-                                   │ Frontend │  :5173 (dev) / :8081 (docker, nginx)
-                                   │  (React) │
-                                   └────┬─────┘
-                                        │
-                    ┌───────────────┬───┴──────────┬────────────────┐
-                    ▼               ▼               ▼                │
-             ┌─────────────┐ ┌─────────────┐ ┌─────────────┐         │ /ws (raw upgrade relay)
-             │ API Gateway │ │             │ │             │         ▼
-             │  (Express)  │ :3000         │ │             │  ┌─────────────┐
-             └──────┬──────┘               │ │             │  │Notification │
-           ┌─────────┼────────────────┬────┘ └─────────────┘  │  Service    │
-           ▼         ▼                ▼                       │   :3004     │
-    ┌─────────────┐ ┌─────────────┐ ┌─────────────┐            │  WebSocket  │
-    │User Service │ │ Restaurant  │ │   Order     │            │ Redis+Kafka │
-    │   :3001     │ │  Service    │ │  Service    │            └──────┬──────┘
-    │ PostgreSQL  │ │   :3002     │ │   :3003     │                   │
-    │   Redis     │ │   MongoDB   │ │ PostgreSQL  │◄──────────────────┘
-    └─────────────┘ │   Redis     │ │   Kafka     │   notification.send
-                     └──────┬──────┘ └──────┬──────┘
-                            │ HTTP (price/  │ Kafka
-                            │ ownership     │ (order.*)
-                            │ checks)       ▼
-                            └───────►(cross-service call back into restaurant-service)
+                              ┌──────────┐
+                              │ Frontend │  :5173 (dev) / :8081 (docker, nginx)
+                              │  (React) │  Leaflet map over OpenStreetMap tiles
+                              └────┬─────┘
+           REST /api/v1/*          │          /ws  (WebSocket upgrade)
+                                   ▼
+                        ┌─────────────────────┐
+                        │     API Gateway     │  :3000
+                        │      (Express)      │  routing + rate limits
+                        └──────────┬──────────┘
+      ┌──────────┬──────────┬──────┴───┬──────────┬────────────────┐
+      ▼          ▼          ▼          ▼          ▼                ▼
+ ┌─────────┐┌──────────┐┌─────────┐┌─────────┐┌──────────┐┌──────────────┐
+ │  User   ││Restaurant││  Order  ││ Payment ││ Tracking ││ Notification │
+ │  :3001  ││  :3002   ││  :3003  ││  :3005  ││  :3006   ││    :3004     │
+ │Postgres ││ MongoDB  ││Postgres ││Postgres ││  Redis   ││    Redis     │
+ │  Redis  ││  Redis   ││  Kafka  ││  Kafka  ││  Kafka   ││    Kafka     │
+ │         ││          ││         ││         ││          ││  WebSocket   │
+ └─────────┘└──────────┘└─────────┘└─────────┘└──────────┘└──────────────┘
 ```
 
-The gateway proxies all `/api/v1/*` REST traffic to the right service, and separately relays raw WebSocket upgrades on `/ws` straight through to `notification-service` (the REST proxy library can't forward upgrades).
+The gateway proxies all `/api/v1/*` REST traffic to the right service, and separately
+relays raw WebSocket upgrades on `/ws` straight through to `notification-service`
+(the REST proxy library can't forward upgrades). Live tracking gets its own, larger
+rate-limit budget, since a map polls and a driver pushes.
+
+The edges between services are the part worth knowing:
+
+```
+order      ──HTTP──►  restaurant    price and ownership checks at checkout
+tracking   ──HTTP──►  order         "may this caller see this order?" — forwarding
+                                     the caller's own token, so tracking never
+                                     re-implements that authorization
+tracking   ──HTTP──►  restaurant    where the delivery route starts
+
+order      ──Kafka─►  payment       order.placed / delivered / cancelled
+payment    ──Kafka─►  order         payment.succeeded / failed / expired / refunded
+order      ──Kafka─►  restaurant    review.submitted → running rating average
+order      ──Kafka─►  tracking      order.delivered / cancelled → stop tracking
+tracking   ──Kafka─►  notification  delivery.location → relayed to the customer
+*          ──Kafka─►  notification  notification.send → stored + pushed over /ws
+```
 
 ## Services
 
 | Service | Port | DB | Purpose |
 |---|---|---|---|
-| frontend | 5173 (dev) / 8081 (docker) | — | React app: customer browse/cart/checkout, restaurant owner dashboard, driver deliveries |
+| frontend | 5173 (dev) / 8081 (docker) | — | React app: customer browse/cart/checkout, live delivery map, restaurant owner dashboard, driver deliveries |
 | api-gateway | 3000 | — | Single entry point, rate limiting, routing, WebSocket relay |
 | user-service | 3001 | PostgreSQL + Redis | Auth, profiles, addresses |
 | restaurant-service | 3002 | MongoDB + Redis | Restaurants, menus, search |
 | order-service | 3003 | PostgreSQL + Kafka | Checkout, order lifecycle, status transitions |
 | notification-service | 3004 | Redis + Kafka | Live order updates via WebSocket + notification history |
 | payment-service | 3005 | PostgreSQL + Kafka | Card/UPI payments, refunds, payment expiry, cash-on-delivery capture |
+| tracking-service | 3006 | Redis + Kafka | Live delivery tracking: driver positions, route, ETA |
 
 ## Infrastructure
 
@@ -91,12 +107,12 @@ If those differ between services, tokens will not verify and every request 401s.
 ```bash
 npm run dev
 ```
-This brings up all infrastructure (Postgres, MongoDB, Redis, Kafka, Zookeeper, Kafka UI) and all 5 services + the frontend. Visit http://localhost:8081.
+This brings up all infrastructure (Postgres, MongoDB, Redis, Kafka, Zookeeper, Kafka UI) and all 6 services + the frontend. Visit http://localhost:8081.
 
 ### 4. Or run services locally with hot reload
 ```bash
 docker compose up -d postgres mongodb redis zookeeper kafka
-npm run dev:services      # api-gateway, user, restaurant, order, notification services
+npm run dev:services      # api-gateway, user, restaurant, order, notification, payment, tracking
 npm run dev --workspace=frontend   # Vite dev server at http://localhost:5173
 ```
 
@@ -114,6 +130,11 @@ order.placed → restaurant confirms → order.confirmed
 ```
 
 Each status-change topic also publishes to `notification.send` → consumed by notification-service → pushed live over WebSocket to the customer, and stored in Redis for notification history.
+
+While an order is picked up, tracking-service publishes `delivery.location` on every
+position report. notification-service relays it over the same socket but, unlike a
+notification, never stores it — only the current position means anything, and one
+every few seconds would bury the customer's real notifications.
 
 Payments run alongside the order as their own choreography - no service calls another to ask about a payment:
 
@@ -170,6 +191,94 @@ To plug in a real gateway, replace `charge` and `refund` in
 `services/payment-service/src/gateway/simulatedGateway.ts`; nothing else talks
 to the gateway.
 
+## Live delivery tracking
+
+Once a driver picks an order up, the customer's order page shows a map with the
+restaurant, their address, and the courier moving between them, with a distance
+and an ETA. It updates over the existing WebSocket and falls back to polling.
+
+**No API key is needed.** The map renders OpenStreetMap raster tiles, and routes
+are computed in-house. To use a commercial provider instead, set
+`VITE_MAP_TILE_URL` and `VITE_MAP_ATTRIBUTION` (see `.env.example`); anything set
+there is baked into the frontend bundle, so only use a key that is safe to
+publish and restrict it by HTTP referrer.
+
+### Who can see a courier
+
+tracking-service does not decide this itself. Every request re-reads the order
+from order-service **as the caller**, forwarding their own bearer token, and
+answers exactly who order-service answers — a 403 there is a 403 here. That rule
+(the customer who placed it, the restaurant that cooked it, the assigned driver)
+is already written and tested in one place, and a second copy is the copy that
+drifts and leaks.
+
+On top of that read, reporting a position requires being the **assigned** driver
+**and** the order being `picked_up`. So a driver cannot write over another
+driver's delivery, and cannot go on broadcasting their location after marking an
+order delivered.
+
+Positions live in Redis with a TTL, never in Postgres. A courier's location
+matters while the food is in transit and not afterwards, and nobody should be
+able to reconstruct where a driver went last Tuesday. The TTL is also the
+cleanup; `order.delivered` and `order.cancelled` clear the keys immediately.
+
+Drivers share location explicitly, per delivery, from a toggle on their
+deliveries page — it is never started for them, and the panel says who can see it
+and for how long.
+
+### Routes and ETAs are estimates, and say so
+
+There are no map-provider keys here, so a route is a great-circle path and the
+ETA is that distance (times a road-winding factor) over an assumed city speed:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `TRACKING_AVG_SPEED_KPH` | 20 | Assumed speed through city traffic |
+| `TRACKING_ROAD_FACTOR` | 1.35 | Roads are longer than the straight line |
+| `TRACKING_STALE_AFTER_SECONDS` | 90 | Older than this is shown as "last seen" |
+| `TRACKING_POSITION_TTL_SECONDS` | 900 | How long a position survives at all |
+
+The route is labelled `straight-line` all the way to a note under the map, so
+nobody reads a ruler as a road. To plug in real routing, replace `buildRoute` in
+`services/tracking-service/src/routing/straightLineRouter.ts` with a call to
+OSRM, Mapbox Directions or Google Directions — nothing else in the service talks
+to a router, the same single-file seam payments use for the gateway.
+
+### Coordinates, and what happens without them
+
+A delivery map needs points, and street addresses are not points. There is no
+geocoder here, so the person who knows where somewhere is drops a pin: on the
+checkout address form, and on the owner's new-restaurant form. Both are optional.
+
+Without a pin, tracking falls back to the **city centre** and marks the point
+`approximate`, which the UI states plainly. A confidently wrong pin is worse than
+an admitted vague one. If the city is not in the table either, that end of the
+route is simply absent rather than guessed.
+
+The seeder gives its restaurants coordinates scattered deterministically around
+their city centre, so seeded data renders as a real map rather than every
+restaurant in a city stacked on one pixel. Restaurants seeded *before* tracking
+existed have none, which shows up as every route in a city starting from the same
+point — backfill them once with:
+
+```bash
+node scripts/backfill-coordinates.js     # --force to also move ones that have coords
+```
+
+### Watching it work without a second phone
+
+Live tracking is the one feature you cannot test alone. A **simulated courier**
+drives a delivery along its route: on the driver's active delivery, press
+"Simulate the ride".
+
+It is not a shortcut around the real path — it writes through the same store and
+publishes the same event a GPS ping does, with `source: "simulated"`, which the
+customer's map states outright. It also stops at the door without marking
+anything delivered; only the real driver does that, through the state machine.
+
+Off in production (`NODE_ENV=production`), since a fabricated position is worse
+than none. `TRACKING_SIMULATION_ENABLED` overrides either way.
+
 ## Delivery city
 
 Restaurants only deliver within their own city (order-service enforces this on
@@ -189,12 +298,14 @@ picker offers **Use my current location** or a list of served cities.
 
 Served cities and their coordinates come from `GET /api/v1/restaurants/cities`.
 A new city appears automatically once it has a restaurant; add its coordinates to
-`services/restaurant-service/src/utils/cities.ts` for location detection to find it.
+`packages/shared/src/geo.ts` for location detection to find it. They live in the
+shared package because delivery tracking falls back to the same centres when an
+address has no pin of its own, and a second copy would drift from this one.
 
 ## Tests
 
 ```bash
-npm test                   # 509 unit tests across the services and the frontend
+npm test                   # 726 unit tests across the services and the frontend
 npm run test:watch
 npm run test:coverage      # enforces per-module thresholds, not a global percentage
 npm run typecheck          # every workspace plus the test suites
@@ -203,8 +314,9 @@ npm run typecheck          # every workspace plus the test suites
 Unit tests run the controllers directly with their data layer mocked, so no test
 needs a database. They cover the parts where a regression is expensive: the order
 state machine (every transition and role, exhaustively), server-side pricing and
-the city restriction, review eligibility, address ownership scoping, and the
-secret validation above.
+the city restriction, review eligibility, address ownership scoping, who may see a
+courier's position, the geography behind every map and ETA, and the secret
+validation above.
 
 What unit tests cannot catch is a service that will not boot, a wrong connection
 string, or a gateway route pointing nowhere. For that there is a smoke test that
@@ -212,10 +324,10 @@ drives one real order through every service against a running stack:
 
 ```bash
 npm run dev                          # or docker compose up -d
-node scripts/smoke-test.js           # 51 checks, including payments and the Kafka rating path
+node scripts/smoke-test.js           # 75 checks, including payments, live tracking and the Kafka rating path
 ```
 
-CI (`.github/workflows/ci.yml`) runs typecheck and unit tests, builds all seven
+CI (`.github/workflows/ci.yml`) runs typecheck and unit tests, builds all eight
 images, then stands the whole stack up and runs that smoke test — including a
 check that every service agreed on the same JWT secret.
 

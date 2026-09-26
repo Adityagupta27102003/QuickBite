@@ -113,12 +113,14 @@ services:
       ORDER_SERVICE_URL: http://order-service:3003
       NOTIFICATION_SERVICE_URL: http://notification-service:3004
       PAYMENT_SERVICE_URL: http://payment-service:3005
+      TRACKING_SERVICE_URL: http://tracking-service:3006
     depends_on:
       - user-service
       - restaurant-service
       - order-service
       - notification-service
       - payment-service
+      - tracking-service
     restart: unless-stopped
 
   user-service:
@@ -225,6 +227,40 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  tracking-service:
+    build:
+      context: .
+      dockerfile: services/tracking-service/Dockerfile
+    container_name: quickbite-tracking
+    ports:
+      - "3006:3006"
+    environment:
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      KAFKA_BROKERS: kafka:29092
+      # Tracking asks order-service who may see an order rather than deciding
+      # for itself, and needs the restaurant as the start of the route.
+      ORDER_SERVICE_URL: http://order-service:3003
+      RESTAURANT_SERVICE_URL: http://restaurant-service:3002
+      JWT_SECRET: ${JWT_SECRET:?generate one with node scripts/generate-secrets.js}
+      # Every knob the README documents, so tuning one in .env actually reaches
+      # the container. All have in-code defaults if left blank.
+      TRACKING_AVG_SPEED_KPH: ${TRACKING_AVG_SPEED_KPH:-20}
+      TRACKING_ROAD_FACTOR: ${TRACKING_ROAD_FACTOR:-1.35}
+      TRACKING_STALE_AFTER_SECONDS: ${TRACKING_STALE_AFTER_SECONDS:-90}
+      TRACKING_POSITION_TTL_SECONDS: ${TRACKING_POSITION_TTL_SECONDS:-900}
+      TRACKING_SIMULATION_ENABLED: ${TRACKING_SIMULATION_ENABLED:-true}
+      TRACKING_SIM_TRIP_MINUTES: ${TRACKING_SIM_TRIP_MINUTES:-8}
+    depends_on:
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      order-service:
+        condition: service_started
+      restaurant-service:
+        condition: service_started
+    restart: unless-stopped
+
   frontend:
     build:
       context: .
@@ -232,6 +268,11 @@ services:
       args:
         VITE_API_BASE_URL: http://localhost:3000/api/v1
         VITE_WS_URL: ws://localhost:3000/ws
+        # Left empty here on purpose: a tile URL contains {z}/{x}/{y}, and the
+        # braces would terminate compose's ${...} default early. The frontend
+        # falls back to OpenStreetMap when these are blank; see .env.example.
+        VITE_MAP_TILE_URL: ${VITE_MAP_TILE_URL:-}
+        VITE_MAP_ATTRIBUTION: ${VITE_MAP_ATTRIBUTION:-}
     container_name: quickbite-frontend
     ports:
       - "8081:80"

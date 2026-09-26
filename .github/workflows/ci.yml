@@ -8,7 +8,7 @@ on:
 
 concurrency:
   # A new push supersedes an in-flight run on the same ref; the e2e job spins up
-  # twelve containers, so letting runs pile up is wasteful.
+  # thirteen containers, so letting runs pile up is wasteful.
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
@@ -59,6 +59,7 @@ jobs:
           - order-service
           - notification-service
           - payment-service
+          - tracking-service
     steps:
       - uses: actions/checkout@v4
 
@@ -96,7 +97,7 @@ jobs:
   e2e:
     name: End-to-end smoke test
     runs-on: ubuntu-latest
-    # Twelve containers including Kafka and Zookeeper; the stack takes a while
+    # Thirteen containers including Kafka and Zookeeper; the stack takes a while
     # to become healthy on a cold runner.
     timeout-minutes: 25
     needs: [verify]
@@ -120,7 +121,7 @@ jobs:
 
       - name: Wait for the services to report healthy
         run: |
-          for port in 3000 3001 3002 3003 3004 3005; do
+          for port in 3000 3001 3002 3003 3004 3005 3006; do
             echo "waiting for :$port"
             for attempt in $(seq 1 60); do
               if curl -fsS "http://localhost:$port/health" >/dev/null 2>&1; then

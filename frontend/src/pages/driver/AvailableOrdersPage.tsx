@@ -4,6 +4,7 @@ import { OrderStatus } from '@quickbite/shared';
 import { getAvailableOrders, updateOrderStatus } from '../../api/orders';
 import { getRestaurant } from '../../api/restaurants';
 import { StatusBadge } from '../../components/StatusBadge';
+import { DriverLocationSharing } from '../../components/DriverLocationSharing';
 import { Card, Button, PageLoader, EmptyState, ErrorBanner, LoadMore } from '../../components/ui';
 import { ApiError } from '../../api/client';
 import { Order } from '../../types';
@@ -15,6 +16,8 @@ function DeliveryCard({
   nextStatus,
   onAction,
   loading,
+  /** Only a delivery in progress has a position worth sharing. */
+  shareLocation = false,
 }: {
   order: Order;
   restaurantName?: string;
@@ -22,6 +25,7 @@ function DeliveryCard({
   nextStatus: OrderStatus;
   onAction: (orderId: string, status: OrderStatus) => void;
   loading: boolean;
+  shareLocation?: boolean;
 }) {
   return (
     <Card className="p-5">
@@ -55,6 +59,8 @@ function DeliveryCard({
           {actionLabel}
         </Button>
       </div>
+
+      {shareLocation && <DriverLocationSharing order={order} />}
     </Card>
   );
 }
@@ -135,6 +141,7 @@ export function AvailableOrdersPage() {
               nextStatus={OrderStatus.DELIVERED}
               loading={statusMutation.isPending && statusMutation.variables?.orderId === order.id}
               onAction={(orderId, status) => statusMutation.mutate({ orderId, status })}
+              shareLocation
             />
           ))}
         </section>

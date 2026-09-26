@@ -18,6 +18,7 @@ const SERVICES = {
   order: process.env.ORDER_SERVICE_URL || 'http://localhost:3003',
   notification: process.env.NOTIFICATION_SERVICE_URL || 'http://localhost:3004',
   payment: process.env.PAYMENT_SERVICE_URL || 'http://localhost:3005',
+  tracking: process.env.TRACKING_SERVICE_URL || 'http://localhost:3006',
 };
 
 // express-http-proxy's default path resolver uses req.url, which Express has
@@ -43,6 +44,20 @@ const limiter = rateLimit({
     res.status(429).json(errorResponse('Too many requests, please slow down')),
 });
 
+/**
+ * A live map polls, and a driver sharing GPS pushes. Both are legitimately
+ * chatty - a customer watching one delivery and a driver reporting every few
+ * seconds would burn through the general budget in minutes and lock themselves
+ * out of the rest of the API.
+ */
+const trackingLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 240,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req, res) => res.status(429).json(errorResponse('Too many tracking requests')),
+});
+
 // ─── Proxy Routes ─────────────────────────────────────────────────
 // Rate limiting applies only to the API, not to static asset serving -
 // a single restaurant browse page can need dozens of image requests, and
@@ -55,6 +70,9 @@ app.use('/api/v1/orders', limiter, proxyTo(SERVICES.order));
 app.use('/api/v1/reviews', limiter, proxyTo(SERVICES.order));
 app.use('/api/v1/notifications', limiter, proxyTo(SERVICES.notification));
 app.use('/api/v1/payments', limiter, proxyTo(SERVICES.payment));
+// Tracking is polled every few seconds by every open order page, so it gets its
+// own budget rather than eating into the one shared by the rest of the API.
+app.use('/api/v1/tracking', trackingLimiter, proxyTo(SERVICES.tracking));
 app.use('/uploads', proxyTo(SERVICES.restaurant));
 
 // ─── Health ───────────────────────────────────────────────────────

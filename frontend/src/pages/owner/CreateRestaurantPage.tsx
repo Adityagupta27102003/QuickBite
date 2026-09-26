@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { LatLng } from '@quickbite/shared';
 import { createRestaurant } from '../../api/restaurants';
 import { Button, Input, Field, Card, ErrorBanner } from '../../components/ui';
+import { PointPicker } from '../../components/PointPicker';
 import { ApiError } from '../../api/client';
 
 export function CreateRestaurantPage() {
@@ -11,6 +13,9 @@ export function CreateRestaurantPage() {
   const [street, setStreet] = useState('');
   const [city, setCity] = useState('');
   const [pincode, setPincode] = useState('');
+  // The start of every delivery route from this restaurant. Without it a
+  // customer's map begins at the city centre instead of the kitchen.
+  const [point, setPoint] = useState<LatLng | null>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -22,7 +27,7 @@ export function CreateRestaurantPage() {
           .split(',')
           .map((c) => c.trim())
           .filter(Boolean),
-        address: { street, city, pincode },
+        address: { street, city, pincode, ...(point ?? {}) },
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['restaurants', 'mine'] });
@@ -60,6 +65,14 @@ export function CreateRestaurantPage() {
         <Field label="Pincode">
           <Input required value={pincode} onChange={(e) => setPincode(e.target.value)} />
         </Field>
+
+        <PointPicker
+          value={point}
+          onChange={setPoint}
+          city={city}
+          label="Pin the restaurant on the map"
+          hint="Optional, but it is where every delivery from here starts on the customer's map."
+        />
 
         {mutation.isError && (
           <ErrorBanner

@@ -7,6 +7,10 @@ export interface NewAddressInput {
   city: string;
   state?: string;
   pincode: string;
+  /** Optional pin, used by delivery tracking. Without it the map falls back to
+   * the city centre. */
+  lat?: number;
+  lng?: number;
   is_default?: boolean;
 }
 

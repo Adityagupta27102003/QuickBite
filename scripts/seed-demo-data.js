@@ -15,6 +15,36 @@ const USER_SERVICE_URL = process.env.USER_SERVICE_URL || 'http://localhost:3001'
 const RESTAURANT_SERVICE_URL = process.env.RESTAURANT_SERVICE_URL || 'http://localhost:3002';
 const PASSWORD = 'password123';
 const CITIES = ['Pune', 'Mumbai', 'Bangalore', 'Delhi', 'Hyderabad'];
+
+/**
+ * City centres, matching packages/shared/src/geo.ts. Seeded restaurants are
+ * scattered around these rather than left without coordinates, so the delivery
+ * map has a real point to start a route from instead of stacking every
+ * restaurant in a city on the exact same pixel.
+ */
+const CITY_CENTRES = {
+  Pune: { lat: 18.5204, lng: 73.8567 },
+  Mumbai: { lat: 19.076, lng: 72.8777 },
+  Bangalore: { lat: 12.9716, lng: 77.5946 },
+  Delhi: { lat: 28.6139, lng: 77.209 },
+  Hyderabad: { lat: 17.385, lng: 78.4867 },
+};
+
+/**
+ * A point a few kilometres from the city centre, spread deterministically around
+ * it so re-running the seeder puts each restaurant back where it was. 0.045 deg
+ * is roughly 5 km, which keeps every restaurant well inside its own city.
+ */
+function scatterAround(city, index) {
+  const centre = CITY_CENTRES[city];
+  if (!centre) return {};
+  const angle = (index * 137.5 * Math.PI) / 180; // golden angle: no clustering
+  const radius = 0.012 + (index % 4) * 0.011;
+  return {
+    lat: Number((centre.lat + radius * Math.cos(angle)).toFixed(6)),
+    lng: Number((centre.lng + radius * Math.sin(angle)).toFixed(6)),
+  };
+}
 const STREETS = ['MG Road', 'Park Street', 'Station Road', 'Church Street', 'FC Road', 'Linking Road', 'Brigade Road'];
 
 // ─── Cuisine templates: name pool, color, menu ─────────────────────
@@ -291,6 +321,7 @@ async function main() {
             street: `${10 + n * 7} ${pick(STREETS, ownerIndex)}`,
             city,
             pincode: randomPincode(),
+            ...scatterAround(city, ownerIndex),
           },
           deliveryFee: [0, 20, 30, 40][ownerIndex % 4],
           minOrderAmount: [0, 100, 150][ownerIndex % 3],

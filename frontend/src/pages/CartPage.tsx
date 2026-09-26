@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Minus, Plus, Trash2, ShoppingCart, Store, MapPin, Check, Banknote, CreditCard, Smartphone } from 'lucide-react';
-import { PaymentMethod } from '@quickbite/shared';
+import { LatLng, PaymentMethod } from '@quickbite/shared';
 import { useLocationStore } from '../store/locationStore';
 import { sameCity } from '../utils/geo';
 import { useCartStore } from '../store/cartStore';
@@ -10,6 +10,7 @@ import { placeOrder } from '../api/orders';
 import { getAddresses, addAddress } from '../api/addresses';
 import { Button, Input, Field, Card, ErrorBanner, EmptyState, Spinner } from '../components/ui';
 import { FoodPlaceholder } from '../components/illustrations';
+import { PointPicker } from '../components/PointPicker';
 import { ApiError, assetUrl } from '../api/client';
 
 const NEW_ADDRESS = 'new';
@@ -33,6 +34,9 @@ export function CartPage() {
   const [city, setCity] = useState(deliveryCity ?? '');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(PaymentMethod.CARD);
   const [pincode, setPincode] = useState('');
+  // Optional pin for the new address. With it, live tracking can show the
+  // courier approaching the actual door rather than the middle of the city.
+  const [point, setPoint] = useState<LatLng | null>(null);
   const [label, setLabel] = useState('home');
   const [saveAddress, setSaveAddress] = useState(true);
   const [notes, setNotes] = useState('');
@@ -62,15 +66,31 @@ export function CartPage() {
 
   const mutation = useMutation({
     mutationFn: async () => {
+      // Coordinates ride along with the order, so tracking can place the
+      // destination without having to read the customer's address book.
       const deliveryAddress = usingNew
-        ? { street, city, pincode }
-        : { street: chosen!.street, city: chosen!.city, pincode: chosen!.pincode };
+        ? { street, city, pincode, ...(point ?? {}) }
+        : {
+            street: chosen!.street,
+            city: chosen!.city,
+            pincode: chosen!.pincode,
+            ...(chosen!.lat != null && chosen!.lng != null
+              ? { lat: chosen!.lat, lng: chosen!.lng }
+              : {}),
+          };
 
       // Saving the address is a convenience, not part of the order - if it
       // fails the order should still go through.
       if (usingNew && saveAddress) {
         try {
-          await addAddress({ label, street, city, pincode, is_default: !addresses?.length });
+          await addAddress({
+            label,
+            street,
+            city,
+            pincode,
+            ...(point ?? {}),
+            is_default: !addresses?.length,
+          });
           queryClient.invalidateQueries({ queryKey: ['addresses'] });
         } catch {
           // ignore - proceed with the order
@@ -257,6 +277,7 @@ export function CartPage() {
               <Field label="Pincode">
                 <Input required value={pincode} onChange={(e) => setPincode(e.target.value)} placeholder="411001" />
               </Field>
+              <PointPicker value={point} onChange={setPoint} city={city || deliveryCity || undefined} />
 
               <label className="flex items-center gap-2 text-sm text-ink-600">
                 <input

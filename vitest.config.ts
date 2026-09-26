@@ -82,6 +82,25 @@ export default defineConfig({
         // The city restriction: the regex-injection fix and nearest-city matching.
         'services/restaurant-service/src/utils/cities.ts': { lines: 100, functions: 100, branches: 100 },
         'frontend/src/utils/geo.ts': { lines: 100, functions: 100, branches: 100 },
+        // Geography now backs live tracking as well as the city restriction, so a
+        // regression here moves markers on a map rather than only mis-sorting cities.
+        'packages/shared/src/geo.ts': { lines: 95, functions: 100, branches: 90 },
+        // Live tracking: who may see a courier's position, and the coordinate
+        // fallbacks that decide whether the map is exact or admits it is not.
+        'services/tracking-service/src/controllers/tracking.controller.ts': {
+          lines: 90,
+          functions: 100,
+          branches: 80,
+        },
+        'services/tracking-service/src/utils/trip.ts': { lines: 100, functions: 100, branches: 95 },
+        'services/tracking-service/src/utils/positionStore.ts': { lines: 95, functions: 100, branches: 85 },
+        'services/tracking-service/src/routing/straightLineRouter.ts': {
+          lines: 100,
+          functions: 100,
+          branches: 100,
+        },
+        'services/tracking-service/src/jobs/courierSimulator.ts': { lines: 85, functions: 85, branches: 85 },
+        'frontend/src/utils/tracking.ts': { lines: 100, functions: 100, branches: 95 },
       },
     },
   },

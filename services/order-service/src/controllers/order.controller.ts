@@ -438,11 +438,16 @@ export async function updateOrderStatus(req: AuthRequest, res: Response) {
 
     const topic = STATUS_TOPIC[nextStatus];
     if (topic) {
+      // On pickup the driver is whoever just claimed it; on every other
+      // transition it is whatever the row already held (null until pickup).
+      const driverId =
+        nextStatus === OrderStatus.PICKED_UP ? req.user!.userId : order.driver_id ?? undefined;
       const event = {
         orderId: id,
         userId: order.user_id,
         restaurantId: order.restaurant_id,
         status: nextStatus,
+        driverId: driverId ?? undefined,
         timestamp: new Date().toISOString(),
       };
       publishEvent(topic, event).catch((err) => console.error('Kafka publish error:', err));

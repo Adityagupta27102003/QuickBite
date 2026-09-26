@@ -1,3 +1,5 @@
+import type { LatLng } from './geo';
+
 // ─── Enums ────────────────────────────────────────────────────────
 
 export enum UserRole {
@@ -70,6 +72,7 @@ export const KAFKA_TOPICS = {
   PAYMENT_FAILED: 'payment.failed',
   PAYMENT_REFUNDED: 'payment.refunded',
   PAYMENT_EXPIRED: 'payment.expired',
+  DELIVERY_LOCATION: 'delivery.location',
 } as const;
 
 // ─── Kafka Event Payloads ─────────────────────────────────────────
@@ -96,6 +99,12 @@ export interface OrderStatusChangedEvent {
   userId: string;
   restaurantId: string;
   status: OrderStatus;
+  /**
+   * Set on order.picked_up: who is carrying the order. Consumers that show or
+   * relay the delivery (tracking, notifications) would otherwise have to ask
+   * order-service who the driver is.
+   */
+  driverId?: string;
   timestamp: string;
 }
 
@@ -131,6 +140,23 @@ export interface PaymentEvent {
   timestamp: string;
 }
 
+/**
+ * One position report for an in-flight delivery, published by tracking-service
+ * on every fix - real or simulated. notification-service relays it to the
+ * customer's socket; unlike a NotificationEvent it is never stored, because a
+ * position is only interesting while it is current.
+ */
+export interface DeliveryLocationEvent {
+  orderId: string;
+  /** The customer waiting for this order - who the position may be shown to. */
+  userId: string;
+  driverId: string;
+  position: DriverPosition;
+  /** Minutes until arrival, or null when the destination is unknown. */
+  etaMinutes: number | null;
+  timestamp: string;
+}
+
 export interface NotificationEvent {
   userId: string;
   type: 'order_update' | 'payment' | 'promo' | 'system';
@@ -149,6 +175,63 @@ export interface Address {
   pincode: string;
   lat?: number;
   lng?: number;
+}
+
+/** Where a position came from, so the UI never implies a simulation is real. */
+export type PositionSource = 'gps' | 'simulated';
+
+export interface DriverPosition {
+  lat: number;
+  lng: number;
+  /** Degrees clockwise from north, when the device or the route gives one. */
+  heading: number | null;
+  speedKph: number | null;
+  accuracyM: number | null;
+  source: PositionSource;
+  recordedAt: string;
+}
+
+/** A named point on the map - where the food starts and where it is going. */
+export interface TrackingWaypoint {
+  lat: number;
+  lng: number;
+  label: string;
+  /**
+   * True when the point is the city centre standing in for an address that
+   * has no coordinates of its own, so the UI can say the map is approximate
+   * instead of pointing confidently at the wrong door.
+   */
+  approximate: boolean;
+}
+
+export interface TrackingRoute {
+  points: LatLng[];
+  distanceKm: number;
+  /** How the route was produced, so a real routing API is visibly different. */
+  provider: string;
+}
+
+/**
+ * Everything the order page needs to draw the delivery. Assembled per request
+ * rather than stored: the only durable part is the driver's latest position.
+ */
+export interface DeliveryTracking {
+  orderId: string;
+  status: OrderStatus;
+  /** True while a driver is carrying the order and may be reporting position. */
+  trackable: boolean;
+  origin: TrackingWaypoint | null;
+  destination: TrackingWaypoint | null;
+  route: TrackingRoute | null;
+  driver: DriverPosition | null;
+  /** Recent fixes, oldest first, for the trail behind the marker. */
+  trail: LatLng[];
+  /** True when the last fix is too old to be trusted as "where they are now". */
+  stale: boolean;
+  etaMinutes: number | null;
+  distanceRemainingKm: number | null;
+  /** True when a simulated courier is currently driving this order. */
+  simulated: boolean;
 }
 
 export interface PaginatedResponse<T> {
@@ -196,3 +279,17 @@ export {
   secretFingerprint,
   assertSecrets,
 } from './env';
+
+// ─── Geography ────────────────────────────────────────────────────
+
+export {
+  CITY_COORDINATES,
+  cityKey,
+  coordinatesFor,
+  haversineKm,
+  distanceKm,
+  interpolate,
+  bearing,
+  isValidLatLng,
+} from './geo';
+export type { LatLng } from './geo';

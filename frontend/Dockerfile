@@ -15,8 +15,14 @@ RUN npm run build --workspace=packages/shared
 # dev, the real public host/domain when deployed).
 ARG VITE_API_BASE_URL=http://localhost:3000/api/v1
 ARG VITE_WS_URL=ws://localhost:3000/ws
+# Blank on purpose: the app falls back to OpenStreetMap tiles, which need no
+# key. Set these to use a commercial tile provider instead.
+ARG VITE_MAP_TILE_URL=
+ARG VITE_MAP_ATTRIBUTION=
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 ENV VITE_WS_URL=$VITE_WS_URL
+ENV VITE_MAP_TILE_URL=$VITE_MAP_TILE_URL
+ENV VITE_MAP_ATTRIBUTION=$VITE_MAP_ATTRIBUTION
 RUN npm run build --workspace=frontend
 
 FROM nginx:1.27-alpine AS runner

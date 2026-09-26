@@ -11,6 +11,7 @@ import { useCountdown, formatCountdown } from '../hooks/useCountdown';
 import { PaymentStatusPill, describePayment, isPayable } from '../components/PaymentStatus';
 import { StatusBadge } from '../components/StatusBadge';
 import { OrderTimeline } from '../components/OrderTimeline';
+import { DeliveryTrackingCard } from '../components/DeliveryTrackingCard';
 import { StarPicker } from '../components/StarRating';
 import { Card, PageLoader, EmptyState, Button, Textarea, ErrorBanner } from '../components/ui';
 import { ApiError } from '../api/client';
@@ -166,6 +167,9 @@ export function OrderDetailPage() {
 
       {/* ─── Review prompt (delivered, not yet reviewed) ─── */}
       {canReview && <ReviewPrompt orderId={order.id} />}
+
+      {/* ─── Where it is ─── */}
+      <DeliveryTrackingCard orderId={order.id} status={order.status} />
 
       {/* ─── Live progress ─── */}
       <Card className="p-6">

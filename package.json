@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "dev": "docker-compose up",
-    "dev:services": "concurrently \"npm run dev --workspace=services/api-gateway\" \"npm run dev --workspace=services/user-service\" \"npm run dev --workspace=services/restaurant-service\" \"npm run dev --workspace=services/order-service\" \"npm run dev --workspace=services/notification-service\"",
+    "dev:services": "concurrently \"npm run dev --workspace=services/api-gateway\" \"npm run dev --workspace=services/user-service\" \"npm run dev --workspace=services/restaurant-service\" \"npm run dev --workspace=services/order-service\" \"npm run dev --workspace=services/notification-service\" \"npm run dev --workspace=services/payment-service\" \"npm run dev --workspace=services/tracking-service\"",
     "build": "npm run build --workspaces",
     "seed": "node scripts/seed-demo-data.js",
     "test": "vitest run",

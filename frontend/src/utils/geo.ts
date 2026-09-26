@@ -1,4 +1,10 @@
+import { haversineKm } from '@quickbite/shared';
 import { City } from '../types';
+
+// The great-circle distance is shared with the services now - tracking needs
+// the same maths server-side - but it is re-exported here so the city matching
+// below and its callers keep reading as one module.
+export { haversineKm };
 
 /**
  * A customer counts as "in" a city when they are within this distance of its
@@ -6,18 +12,6 @@ import { City } from '../types';
  * guessing would put them in a city whose restaurants cannot reach them.
  */
 export const DELIVERY_RADIUS_KM = 50;
-
-const EARTH_RADIUS_KM = 6371;
-const toRad = (deg: number) => (deg * Math.PI) / 180;
-
-/** Great-circle distance between two points. */
-export function haversineKm(aLat: number, aLng: number, bLat: number, bLng: number): number {
-  const dLat = toRad(bLat - aLat);
-  const dLng = toRad(bLng - aLng);
-  const h =
-    Math.sin(dLat / 2) ** 2 + Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
-}
 
 export type CityMatch =
   | { kind: 'inside'; city: City; distanceKm: number }

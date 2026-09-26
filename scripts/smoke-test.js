@@ -92,7 +92,7 @@ async function main() {
   check('gateway healthy', gateway.status === 'ok');
   // The gateway health payload lists the services it will route to; a typo in
   // one of those URLs is invisible until a request actually fails.
-  check('gateway knows all five services', Object.keys(gateway.services || {}).length === 5,
+  check('gateway knows all six services', Object.keys(gateway.services || {}).length === 6,
     Object.keys(gateway.services || {}).join(', '));
 
   // ─── auth: user-service + postgres + redis + JWT signing ───
@@ -136,7 +136,15 @@ async function main() {
     body: {
       name: `Smoke Diner ${RUN}`,
       cuisine: ['Test'],
-      address: { street: '1 Smoke St', city: `SmokeCity${RUN}`, pincode: '000000' },
+      // Coordinates on both ends of the delivery, so tracking resolves exact
+      // points instead of falling back to a city centre it has never heard of.
+      address: {
+        street: '1 Smoke St',
+        city: `SmokeCity${RUN}`,
+        pincode: '000000',
+        lat: 18.51,
+        lng: 73.84,
+      },
       deliveryFee: 25,
       minOrderAmount: 200,
     },
@@ -214,7 +222,13 @@ async function main() {
     body: {
       restaurantId,
       items: [{ menuItemId, quantity: 2 }],
-      deliveryAddress: { street: '2 Smoke St', city: `SmokeCity${RUN}`, pincode: '000000' },
+      deliveryAddress: {
+        street: '2 Smoke St',
+        city: `SmokeCity${RUN}`,
+        pincode: '000000',
+        lat: 18.53,
+        lng: 73.86,
+      },
       notes: 'smoke test order',
     },
   });
@@ -237,20 +251,137 @@ async function main() {
   });
   check('a stage cannot be skipped', skipAhead.status === 409, `HTTP ${skipAhead.status}`);
 
-  for (const [status, token, who] of [
-    ['confirmed', owner.token, 'owner'],
-    ['preparing', owner.token, 'owner'],
-    ['ready', owner.token, 'owner'],
-    ['picked_up', driver.token, 'driver'],
-    ['delivered', driver.token, 'driver'],
-  ]) {
-    const res = await api(`/orders/${orderId}/status`, {
-      method: 'PATCH',
-      token,
-      body: { status },
-    });
+  async function advance(status, token, who) {
+    const res = await api(`/orders/${orderId}/status`, { method: 'PATCH', token, body: { status } });
     check(`${who} advances the order to ${status}`, res.status === 200, `HTTP ${res.status}`);
   }
+
+  // A position is only accepted while the order is picked up, so the lifecycle
+  // pauses there for the tracking checks before being delivered.
+  const trackingBeforePickup = await api(`/tracking/orders/${orderId}/position`, {
+    method: 'POST',
+    token: driver.token,
+    body: { lat: 18.52, lng: 73.85 },
+  });
+  check('a position is refused before the order is picked up',
+    trackingBeforePickup.status === 403 || trackingBeforePickup.status === 409,
+    `HTTP ${trackingBeforePickup.status}`);
+
+  await advance('confirmed', owner.token, 'owner');
+  await advance('preparing', owner.token, 'owner');
+  await advance('ready', owner.token, 'owner');
+  await advance('picked_up', driver.token, 'driver');
+
+  // ─── tracking-service: authorizes via order-service, stores in redis, publishes to kafka ───
+  console.log('\nLive delivery tracking');
+  const preview = await api(`/tracking/orders/${orderId}`, { token: customer.token });
+  check('the customer can read the delivery', preview.status === 200, `HTTP ${preview.status}`);
+  check('both ends of the route resolved to exact points',
+    preview.body?.data?.origin?.approximate === false &&
+      preview.body?.data?.destination?.approximate === false,
+    `origin=${JSON.stringify(preview.body?.data?.origin)}`);
+  check('a route was built between them', (preview.body?.data?.route?.points?.length ?? 0) > 1,
+    `${preview.body?.data?.route?.points?.length} points`);
+  check('no driver position before one is reported', preview.body?.data?.driver === null);
+
+  const customerPosting = await api(`/tracking/orders/${orderId}/position`, {
+    method: 'POST',
+    token: customer.token,
+    body: { lat: 18.52, lng: 73.85 },
+  });
+  check('a customer cannot report a driver position', customerPosting.status === 403,
+    `HTTP ${customerPosting.status}`);
+
+  const otherDriver = await register('driver', 'rival-driver');
+  const rivalPosting = await api(`/tracking/orders/${orderId}/position`, {
+    method: 'POST',
+    token: otherDriver.token,
+    body: { lat: 18.52, lng: 73.85 },
+  });
+  check('another driver cannot report a position for this delivery', rivalPosting.status === 403,
+    `HTTP ${rivalPosting.status}`);
+
+  const badFix = await api(`/tracking/orders/${orderId}/position`, {
+    method: 'POST',
+    token: driver.token,
+    body: { lat: 999, lng: 73.85 },
+  });
+  check('an impossible coordinate is rejected', badFix.status === 400, `HTTP ${badFix.status}`);
+
+  const reported = await api(`/tracking/orders/${orderId}/position`, {
+    method: 'POST',
+    token: driver.token,
+    body: { lat: 18.52, lng: 73.85, heading: 45, speedKph: 22, accuracyM: 8 },
+  });
+  check('the assigned driver can report a position', reported.status === 200, `HTTP ${reported.status}`);
+  check('an ETA comes back with it', typeof reported.body?.data?.etaMinutes === 'number',
+    `${reported.body?.data?.etaMinutes}`);
+
+  const live = await api(`/tracking/orders/${orderId}`, { token: customer.token });
+  check('the customer sees where the driver is',
+    live.body?.data?.driver?.lat === 18.52 && live.body?.data?.driver?.lng === 73.85,
+    JSON.stringify(live.body?.data?.driver));
+  check('the fix is fresh, not stale', live.body?.data?.stale === false);
+  check('the position is labelled as real GPS', live.body?.data?.driver?.source === 'gps',
+    live.body?.data?.driver?.source);
+  check('the route is re-anchored to the driver',
+    Math.abs((live.body?.data?.route?.points?.[0]?.lat ?? 0) - 18.52) < 0.001,
+    `${live.body?.data?.route?.points?.[0]?.lat}`);
+
+  const jump = await api(`/tracking/orders/${orderId}/position`, {
+    method: 'POST',
+    token: driver.token,
+    body: { lat: 28.6139, lng: 77.209 },
+  });
+  check('a jump to another city seconds later is rejected', jump.status === 422, `HTTP ${jump.status}`);
+
+  const strangerTracking = await api(`/tracking/orders/${orderId}`, { token: otherCustomer.token });
+  check('another customer cannot see the driver', strangerTracking.status === 403,
+    `HTTP ${strangerTracking.status}`);
+
+  const restaurantTracking = await api(`/tracking/orders/${orderId}`, { token: owner.token });
+  check('the restaurant that cooked it can see the delivery', restaurantTracking.status === 200,
+    `HTTP ${restaurantTracking.status}`);
+
+  const simulated = await api(`/tracking/orders/${orderId}/simulate`, {
+    method: 'POST',
+    token: driver.token,
+    body: { enabled: true },
+  });
+  check('the driver can start a simulated courier', simulated.status === 200, `HTTP ${simulated.status}`);
+
+  // The courier writes through the same store a real ping does, labelled so the
+  // customer's map can never pass it off as a real delivery partner.
+  let simulatedFix = null;
+  for (let attempt = 0; attempt < 8 && !simulatedFix; attempt++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const t = await api(`/tracking/orders/${orderId}`, { token: customer.token });
+    if (t.body?.data?.driver?.source === 'simulated') simulatedFix = t.body.data;
+  }
+  check('the simulated courier reports a position, labelled simulated', !!simulatedFix);
+  check('and the delivery is flagged as simulated', simulatedFix?.simulated === true);
+
+  const stopped = await api(`/tracking/orders/${orderId}/simulate`, {
+    method: 'POST',
+    token: driver.token,
+    body: { enabled: false },
+  });
+  check('the driver can stop it again', stopped.status === 200, `HTTP ${stopped.status}`);
+
+  await advance('delivered', driver.token, 'driver');
+
+  const afterDelivery = await api(`/tracking/orders/${orderId}`, { token: customer.token });
+  check('a delivered order reports no driver position', afterDelivery.body?.data?.driver === null,
+    JSON.stringify(afterDelivery.body?.data?.driver));
+  check('and is no longer trackable', afterDelivery.body?.data?.trackable === false);
+
+  const afterDeliveryPing = await api(`/tracking/orders/${orderId}/position`, {
+    method: 'POST',
+    token: driver.token,
+    body: { lat: 18.52, lng: 73.85 },
+  });
+  check('the driver cannot keep broadcasting after delivering', afterDeliveryPing.status === 409,
+    `HTTP ${afterDeliveryPing.status}`);
 
   const finalOrder = await api(`/orders/${orderId}`, { token: customer.token });
   check('the order reads back as delivered', finalOrder.body?.data?.status === 'delivered',

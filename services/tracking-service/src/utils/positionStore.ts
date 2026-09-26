@@ -84,6 +84,15 @@ export async function stopSimulation(orderId: string): Promise<void> {
   await redis.pipeline().del(simKey(orderId)).srem(SIM_INDEX, orderId).exec();
 }
 
+/**
+ * A real device taking over from the simulated courier: the simulation stops,
+ * and its trail goes with it so the map does not draw a line from the made-up
+ * route to wherever the driver actually is.
+ */
+export async function handOverFromSimulation(orderId: string): Promise<void> {
+  await redis.pipeline().del(simKey(orderId)).srem(SIM_INDEX, orderId).del(trailKey(orderId)).exec();
+}
+
 export async function getSimulation(orderId: string): Promise<SimulationState | null> {
   const raw = await redis.get(simKey(orderId));
   if (!raw) return null;

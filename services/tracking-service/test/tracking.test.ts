@@ -17,6 +17,7 @@ const getTrail = vi.fn();
 const getSimulation = vi.fn();
 const startSimulation = vi.fn();
 const stopSimulation = vi.fn();
+const handOverFromSimulation = vi.fn();
 
 vi.mock('../src/clients/orderClient', () => ({ getOrderAs: (...a: unknown[]) => getOrderAs(...a) }));
 vi.mock('../src/clients/restaurantClient', () => ({
@@ -33,6 +34,7 @@ vi.mock('../src/utils/positionStore', () => ({
   getSimulation: (...a: unknown[]) => getSimulation(...a),
   startSimulation: (...a: unknown[]) => startSimulation(...a),
   stopSimulation: (...a: unknown[]) => stopSimulation(...a),
+  handOverFromSimulation: (...a: unknown[]) => handOverFromSimulation(...a),
 }));
 
 const { getCapabilities, getTracking, reportPosition, setSimulation } = await import(
@@ -246,6 +248,33 @@ describe('reportPosition', () => {
     expect(savePosition).not.toHaveBeenCalled();
   });
 
+  it('lets a real fix take over from a simulated courier, however far apart they are', async () => {
+    getPosition.mockResolvedValue({
+      lat: 18.52,
+      lng: 73.85,
+      heading: null,
+      speedKph: null,
+      accuracyM: null,
+      source: 'simulated',
+      recordedAt: new Date(Date.now() - 5_000).toISOString(),
+    });
+    getSimulation.mockResolvedValue({ orderId: 'order-1' });
+    const res = mockResponse();
+    // The driver's real device is in Mumbai while the simulation drove in Pune.
+    await reportPosition(driverRequest({ lat: 19.076, lng: 72.8777 }), res.res);
+
+    expect(res.status()).toBe(200);
+    expect(handOverFromSimulation).toHaveBeenCalledWith('order-1');
+    expect(savePosition).toHaveBeenCalledWith('order-1', expect.objectContaining({ source: 'gps' }));
+  });
+
+  it('leaves the trail alone when no simulation was involved', async () => {
+    const res = mockResponse();
+    await reportPosition(driverRequest(), res.res);
+
+    expect(handOverFromSimulation).not.toHaveBeenCalled();
+  });
+
   it('returns an ETA alongside the stored position', async () => {
     const res = mockResponse();
     await reportPosition(driverRequest(), res.res);
@@ -325,6 +354,34 @@ describe('setSimulation', () => {
 
     expect(res.status()).toBe(409);
     expect(startSimulation).not.toHaveBeenCalled();
+  });
+
+  const gpsFix = (secondsAgo: number) => ({
+    lat: 18.52,
+    lng: 73.85,
+    heading: null,
+    speedKph: null,
+    accuracyM: null,
+    source: 'gps',
+    recordedAt: new Date(Date.now() - secondsAgo * 1000).toISOString(),
+  });
+
+  it('refuses to start while the driver is sharing a live real location', async () => {
+    getPosition.mockResolvedValue(gpsFix(5));
+    const res = mockResponse();
+    await setSimulation(driverRequest(true), res.res);
+
+    expect(res.status()).toBe(409);
+    expect(startSimulation).not.toHaveBeenCalled();
+  });
+
+  it('starts once the real location has gone stale', async () => {
+    getPosition.mockResolvedValue(gpsFix(60 * 60));
+    const res = mockResponse();
+    await setSimulation(driverRequest(true), res.res);
+
+    expect(res.status()).toBe(200);
+    expect(startSimulation).toHaveBeenCalled();
   });
 
   it('rejects a body that does not say what to do', async () => {

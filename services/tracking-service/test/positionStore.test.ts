@@ -142,6 +142,19 @@ describe('simulations', () => {
     expect(await store.listSimulations()).toEqual([]);
   });
 
+  it('hands over to a real device: stops the simulation and drops its trail, keeping the position', async () => {
+    await store.startSimulation(simulation);
+    await store.savePosition('order-1', position({ source: 'simulated' }));
+
+    await store.handOverFromSimulation('order-1');
+
+    expect(await store.getSimulation('order-1')).toBeNull();
+    expect(await store.listSimulations()).toEqual([]);
+    expect(await store.getTrail('order-1')).toEqual([]);
+    // The next real fix replaces this; until then the customer still sees something.
+    expect(await store.getPosition('order-1')).not.toBeNull();
+  });
+
   it('lists nothing when none are running', async () => {
     expect(await store.listSimulations()).toEqual([]);
   });

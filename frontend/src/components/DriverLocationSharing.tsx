@@ -40,7 +40,8 @@ export function DriverLocationSharing({ order }: { order: Order }) {
           {sharing ? 'Stop sharing location' : 'Share live location'}
         </Button>
 
-        {capabilities?.simulationEnabled && (
+        {/* Hidden while sharing: a simulated ride would fight the real one on the customer's map. */}
+        {capabilities?.simulationEnabled && !sharing && (
           <Button
             variant="ghost"
             loading={simulationMutation.isPending}

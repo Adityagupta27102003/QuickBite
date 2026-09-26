@@ -122,7 +122,9 @@ export function isPlausibleJump(
   next: { lat: number; lng: number },
   nextAt: number
 ): boolean {
-  if (!previous) return true;
+  // A simulated fix says nothing about where the real device can be, so the
+  // first real fix after a simulation is accepted and takes over from it.
+  if (!previous || previous.source === 'simulated') return true;
   const previousAt = new Date(previous.recordedAt).getTime();
   if (!Number.isFinite(previousAt)) return true;
 

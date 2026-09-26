@@ -17,6 +17,7 @@ import {
   getPosition,
   getSimulation,
   getTrail,
+  handOverFromSimulation,
   savePosition,
   startSimulation,
   stopSimulation,
@@ -24,6 +25,7 @@ import {
 import {
   buildTracking,
   isPlausibleJump,
+  isStale,
   isTrackable,
   resolveDestination,
   resolveOrigin,
@@ -126,6 +128,12 @@ export async function reportPosition(req: AuthRequest, res: Response) {
         .json(errorResponse('Position rejected: implausible jump from the last fix'));
     }
 
+    // Real GPS wins over the simulator; otherwise the two would take turns
+    // moving the customer's marker between two unrelated places.
+    if (previous?.source === 'simulated' || (await getSimulation(orderId))) {
+      await handOverFromSimulation(orderId);
+    }
+
     const position: DriverPosition = {
       lat: parsed.data.lat,
       lng: parsed.data.lng,
@@ -193,6 +201,14 @@ export async function setSimulation(req: AuthRequest, res: Response) {
       return res
         .status(409)
         .json(errorResponse(`An order that is ${order.status} is not out for delivery`));
+    }
+
+    // A made-up position must never replace a live real one on the customer's map.
+    const current = await getPosition(orderId);
+    if (current?.source === 'gps' && !isStale(current)) {
+      return res
+        .status(409)
+        .json(errorResponse('Your real location is being shared - stop sharing to simulate the ride'));
     }
 
     const restaurant = await getRestaurantLocation(order.restaurant_id);

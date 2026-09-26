@@ -198,6 +198,11 @@ describe('isPlausibleJump', () => {
     expect(isPlausibleJump(tenSecondsAgo, { lat: 19.076, lng: 72.8777 }, now)).toBe(false);
   });
 
+  it('accepts any jump away from a simulated fix', () => {
+    const simulated = position({ source: 'simulated', recordedAt: new Date(now - 10_000).toISOString() });
+    expect(isPlausibleJump(simulated, { lat: 19.076, lng: 72.8777 }, now)).toBe(true);
+  });
+
   it('allows the same jump over a long enough gap', () => {
     const twoHoursAgo = position({ recordedAt: new Date(now - 2 * 3_600_000).toISOString() });
     expect(isPlausibleJump(twoHoursAgo, { lat: 19.076, lng: 72.8777 }, now)).toBe(true);

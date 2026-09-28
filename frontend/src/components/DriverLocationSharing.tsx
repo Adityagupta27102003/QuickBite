@@ -97,8 +97,8 @@ export function DriverLocationSharing({ order }: { order: Order }) {
       )}
 
       <p className="text-xs text-ink-400">
-        Only the customer waiting for this order can see your position, and only until you mark it
-        delivered.
+        Only the customer waiting for this order can see your position, name and phone number, and
+        only until you mark it delivered.
       </p>
     </div>
   );

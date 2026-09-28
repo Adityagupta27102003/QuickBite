@@ -1,12 +1,12 @@
 import { Response } from 'express';
 import { z } from 'zod';
 import { query, getClient } from '../config/db';
-import { successResponse, errorResponse } from '@quickbite/shared';
+import { successResponse, errorResponse, UserRole } from '@quickbite/shared';
 import { AuthRequest } from '../middleware/auth.middleware';
 
 const UpdateProfileSchema = z.object({
   name: z.string().min(2).max(100).optional(),
-  phone: z.string().optional(),
+  phone: z.string().trim().max(20).optional(),
 });
 
 const AddressSchema = z.object({
@@ -40,6 +40,10 @@ export async function updateProfile(req: AuthRequest, res: Response) {
     if (!parsed.success) return res.status(400).json(errorResponse(parsed.error.errors[0].message));
 
     const { name, phone } = parsed.data;
+    // Customers are shown the phone of the driver carrying their order.
+    if (phone === '' && req.user!.role === UserRole.DRIVER) {
+      return res.status(400).json(errorResponse('Drivers need a phone number so customers can reach them'));
+    }
     await query(
       `UPDATE users SET name = COALESCE($1, name), phone = COALESCE($2, phone), updated_at = NOW()
        WHERE id = $3`,

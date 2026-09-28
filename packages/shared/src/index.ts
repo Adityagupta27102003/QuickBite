@@ -157,6 +157,13 @@ export interface DeliveryLocationEvent {
   timestamp: string;
 }
 
+/** What a customer is told about the driver carrying their order. */
+export interface DriverContact {
+  name: string;
+  /** Null when the driver never gave one. */
+  phone: string | null;
+}
+
 export interface NotificationEvent {
   userId: string;
   type: 'order_update' | 'payment' | 'promo' | 'system';
@@ -293,3 +300,10 @@ export {
   isValidLatLng,
 } from './geo';
 export type { LatLng } from './geo';
+
+// ─── Startup ──────────────────────────────────────────────────────
+
+export { retryForever } from './retry';
+export type { RetryOptions } from './retry';
+export { runMigrations, validateMigrations, MigrationError, MIGRATION_LOCK_KEY } from './migrate';
+export type { Migration, MigrationPool } from './migrate';

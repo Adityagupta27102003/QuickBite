@@ -13,12 +13,14 @@ export function RegisterPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [phone, setPhone] = useState('');
   const [role, setRole] = useState<UserRole>(UserRole.CUSTOMER);
   const setSession = useAuthStore((s) => s.setSession);
   const navigate = useNavigate();
+  const isDriver = role === UserRole.DRIVER;
 
   const mutation = useMutation({
-    mutationFn: () => register({ name, email, password, role }),
+    mutationFn: () => register({ name, email, password, role, phone: phone.trim() || undefined }),
     onSuccess: (data) => {
       setSession(data.user, data.accessToken, data.refreshToken);
       navigate('/');
@@ -63,6 +65,19 @@ export function RegisterPage() {
                 <option value={UserRole.RESTAURANT_OWNER}>Restaurant Owner</option>
                 <option value={UserRole.DRIVER}>Driver</option>
               </Select>
+            </Field>
+            <Field
+              label={isDriver ? 'Mobile number' : 'Mobile number (optional)'}
+              hint={isDriver ? 'Shown to the customer while you are delivering their order.' : undefined}
+            >
+              <Input
+                type="tel"
+                autoComplete="tel"
+                required={isDriver}
+                maxLength={20}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+              />
             </Field>
 
             {mutation.isError && (

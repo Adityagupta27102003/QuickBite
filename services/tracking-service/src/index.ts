@@ -4,7 +4,7 @@ import helmet from 'helmet';
 import cors from 'cors';
 import routes from './routes';
 import redis from './config/redis';
-import { KAFKA_TOPICS } from '@quickbite/shared';
+import { KAFKA_TOPICS, retryForever } from '@quickbite/shared';
 import { connectProducer, isKafkaReady, startConsumer } from './config/kafka';
 import { handleOrderFinished } from './events/handlers';
 import { startCourierSimulator } from './jobs/courierSimulator';
@@ -49,7 +49,7 @@ async function connectKafka() {
   });
 }
 
-connectKafka().catch((err) => console.error('Kafka connection error:', err));
+retryForever('Kafka connection', connectKafka);
 
 startCourierSimulator();
 

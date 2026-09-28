@@ -6,6 +6,7 @@ import {
   getRestaurantOrders,
   getAvailableOrders,
   getOrder,
+  getOrderDriver,
   updateOrderStatus,
 } from '../controllers/order.controller';
 import {
@@ -23,6 +24,7 @@ router.get('/orders/my', authenticate, requireRole(UserRole.CUSTOMER), getMyOrde
 router.get('/orders/available', authenticate, requireRole(UserRole.DRIVER), getAvailableOrders);
 router.get('/orders/restaurant/:restaurantId', authenticate, requireRole(UserRole.RESTAURANT_OWNER), getRestaurantOrders);
 router.get('/orders/:id', authenticate, getOrder);
+router.get('/orders/:id/driver', authenticate, requireRole(UserRole.CUSTOMER), getOrderDriver);
 router.patch('/orders/:id/status', authenticate, updateOrderStatus);
 
 // ─── Reviews ──────────────────────────────────────────────────────

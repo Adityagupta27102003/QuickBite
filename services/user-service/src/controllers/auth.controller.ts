@@ -9,13 +9,20 @@ import { successResponse, errorResponse, UserRole, JwtPayload } from '@quickbite
 
 // ─── Validation Schemas ───────────────────────────────────────────
 
-const RegisterSchema = z.object({
-  name: z.string().min(2).max(100),
-  email: z.string().email(),
-  password: z.string().min(8),
-  phone: z.string().optional(),
-  role: z.nativeEnum(UserRole).optional().default(UserRole.CUSTOMER),
-});
+const RegisterSchema = z
+  .object({
+    name: z.string().min(2).max(100),
+    email: z.string().email(),
+    password: z.string().min(8),
+    phone: z.string().trim().max(20).optional(),
+    role: z.nativeEnum(UserRole).optional().default(UserRole.CUSTOMER),
+  })
+  // A customer waiting on a delivery is shown the driver's number, so a driver
+  // without one would leave them with no way to reach whoever has their food.
+  .refine((data) => data.role !== UserRole.DRIVER || !!data.phone, {
+    message: 'Drivers need a phone number so customers can reach them',
+    path: ['phone'],
+  });
 
 const LoginSchema = z.object({
   email: z.string().email(),

@@ -11,10 +11,13 @@
  *   node scripts/smoke-test.js [baseUrl]
  *
  * Defaults to http://localhost:3000. Exits non-zero on the first failure.
+ * Password reset is checked by reading the email out of Mailpit, at
+ * MAILPIT_URL (default http://localhost:8025).
  */
 
 const BASE = (process.argv[2] || 'http://localhost:3000').replace(/\/$/, '');
 const API = `${BASE}/api/v1`;
+const MAILPIT = (process.env.MAILPIT_URL || 'http://localhost:8025').replace(/\/$/, '');
 
 // Unique per run so repeated runs never collide on the email unique constraint.
 const RUN = Date.now().toString(36);
@@ -51,6 +54,20 @@ async function api(path, { method = 'GET', token, body } = {}) {
   return { status: res.status, body: json };
 }
 
+/** The newest email Mailpit caught for an address, polled because sending is async. */
+async function latestEmailTo(address, timeoutMs = 15_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const search = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${address}"`)}`)
+      .then((r) => r.json())
+      .catch(() => null);
+    const id = search?.messages?.[0]?.ID;
+    if (id) return fetch(`${MAILPIT}/api/v1/message/${id}`).then((r) => r.json());
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return null;
+}
+
 /** Polls until the gateway answers, so CI does not race the containers. */
 async function waitForStack(timeoutMs = 180_000) {
   const deadline = Date.now() + timeoutMs;
@@ -68,11 +85,20 @@ async function waitForStack(timeoutMs = 180_000) {
   throw new Error(`Gateway never became healthy within ${timeoutMs}ms (last: ${lastError})`);
 }
 
+const DRIVER_PHONE = '+91 90000 00000';
+
 async function register(role, label) {
   const email = `smoke-${label}-${RUN}@quickbite.test`;
   const res = await api('/auth/register', {
     method: 'POST',
-    body: { name: `Smoke ${label}`, email, password: PASSWORD, role },
+    body: {
+      name: `Smoke ${label}`,
+      email,
+      password: PASSWORD,
+      role,
+      // Customers are shown the number of the driver carrying their order.
+      ...(role === 'driver' ? { phone: DRIVER_PHONE } : {}),
+    },
   });
   if (res.status !== 201 && res.status !== 200) {
     throw new Error(`could not register ${label}: HTTP ${res.status} ${JSON.stringify(res.body)}`);
@@ -103,6 +129,13 @@ async function main() {
   const owner = await register('restaurant_owner', 'owner');
   const driver = await register('driver', 'driver');
   check('all three roles can register', !!owner.token && !!driver.token);
+
+  const phonelessDriver = await api('/auth/register', {
+    method: 'POST',
+    body: { name: 'No Phone', email: `smoke-nophone-${RUN}@quickbite.test`, password: PASSWORD, role: 'driver' },
+  });
+  check('a driver cannot register without a phone number', phonelessDriver.status === 400,
+    `HTTP ${phonelessDriver.status}`);
 
   const login = await api('/auth/login', {
     method: 'POST',
@@ -270,7 +303,30 @@ async function main() {
   await advance('confirmed', owner.token, 'owner');
   await advance('preparing', owner.token, 'owner');
   await advance('ready', owner.token, 'owner');
+
+  const contactBeforePickup = await api(`/orders/${orderId}/driver`, { token: customer.token });
+  check('no driver details before a driver has the order', contactBeforePickup.status === 409,
+    `HTTP ${contactBeforePickup.status}`);
+
   await advance('picked_up', driver.token, 'driver');
+
+  // ─── order-service asks user-service (internal API) who the driver is ───
+  console.log('\nDriver contact');
+  const contact = await api(`/orders/${orderId}/driver`, { token: customer.token });
+  check('the customer sees who is bringing the order',
+    contact.status === 200 && contact.body?.data?.name === 'Smoke driver',
+    `HTTP ${contact.status} ${JSON.stringify(contact.body?.data)}`);
+  check('and their phone number', contact.body?.data?.phone === DRIVER_PHONE, contact.body?.data?.phone);
+  check('nothing else about the driver is exposed',
+    JSON.stringify(Object.keys(contact.body?.data ?? {}).sort()) === '["name","phone"]');
+
+  const ownerContact = await api(`/orders/${orderId}/driver`, { token: owner.token });
+  check("the restaurant is not given the driver's number", ownerContact.status === 403,
+    `HTTP ${ownerContact.status}`);
+
+  const internalViaGateway = await fetch(`${BASE}/internal/users/${driver.userId}/contact`);
+  check('the internal user API is not reachable through the gateway', internalViaGateway.status === 404,
+    `HTTP ${internalViaGateway.status}`);
 
   // ─── tracking-service: authorizes via order-service, stores in redis, publishes to kafka ───
   console.log('\nLive delivery tracking');
@@ -308,41 +364,9 @@ async function main() {
   });
   check('an impossible coordinate is rejected', badFix.status === 400, `HTTP ${badFix.status}`);
 
-  const reported = await api(`/tracking/orders/${orderId}/position`, {
-    method: 'POST',
-    token: driver.token,
-    body: { lat: 18.52, lng: 73.85, heading: 45, speedKph: 22, accuracyM: 8 },
-  });
-  check('the assigned driver can report a position', reported.status === 200, `HTTP ${reported.status}`);
-  check('an ETA comes back with it', typeof reported.body?.data?.etaMinutes === 'number',
-    `${reported.body?.data?.etaMinutes}`);
-
-  const live = await api(`/tracking/orders/${orderId}`, { token: customer.token });
-  check('the customer sees where the driver is',
-    live.body?.data?.driver?.lat === 18.52 && live.body?.data?.driver?.lng === 73.85,
-    JSON.stringify(live.body?.data?.driver));
-  check('the fix is fresh, not stale', live.body?.data?.stale === false);
-  check('the position is labelled as real GPS', live.body?.data?.driver?.source === 'gps',
-    live.body?.data?.driver?.source);
-  check('the route is re-anchored to the driver',
-    Math.abs((live.body?.data?.route?.points?.[0]?.lat ?? 0) - 18.52) < 0.001,
-    `${live.body?.data?.route?.points?.[0]?.lat}`);
-
-  const jump = await api(`/tracking/orders/${orderId}/position`, {
-    method: 'POST',
-    token: driver.token,
-    body: { lat: 28.6139, lng: 77.209 },
-  });
-  check('a jump to another city seconds later is rejected', jump.status === 422, `HTTP ${jump.status}`);
-
-  const strangerTracking = await api(`/tracking/orders/${orderId}`, { token: otherCustomer.token });
-  check('another customer cannot see the driver', strangerTracking.status === 403,
-    `HTTP ${strangerTracking.status}`);
-
-  const restaurantTracking = await api(`/tracking/orders/${orderId}`, { token: owner.token });
-  check('the restaurant that cooked it can see the delivery', restaurantTracking.status === 200,
-    `HTTP ${restaurantTracking.status}`);
-
+  // Simulated first, then real: the order a driver would actually go in, and
+  // the only one the service allows - a real fix takes over from a simulated
+  // courier, never the other way round.
   const simulated = await api(`/tracking/orders/${orderId}/simulate`, {
     method: 'POST',
     token: driver.token,
@@ -368,7 +392,56 @@ async function main() {
   });
   check('the driver can stop it again', stopped.status === 200, `HTTP ${stopped.status}`);
 
+  const reported = await api(`/tracking/orders/${orderId}/position`, {
+    method: 'POST',
+    token: driver.token,
+    body: { lat: 18.52, lng: 73.85, heading: 45, speedKph: 22, accuracyM: 8 },
+  });
+  check('the assigned driver can report a position', reported.status === 200, `HTTP ${reported.status}`);
+  check('an ETA comes back with it', typeof reported.body?.data?.etaMinutes === 'number',
+    `${reported.body?.data?.etaMinutes}`);
+
+  const live = await api(`/tracking/orders/${orderId}`, { token: customer.token });
+  check('the customer sees where the driver is',
+    live.body?.data?.driver?.lat === 18.52 && live.body?.data?.driver?.lng === 73.85,
+    JSON.stringify(live.body?.data?.driver));
+  check('the fix is fresh, not stale', live.body?.data?.stale === false);
+  check('the position is labelled as real GPS, taking over from the simulation',
+    live.body?.data?.driver?.source === 'gps' && live.body?.data?.simulated === false,
+    `${live.body?.data?.driver?.source}, simulated=${live.body?.data?.simulated}`);
+  check('the route is re-anchored to the driver',
+    Math.abs((live.body?.data?.route?.points?.[0]?.lat ?? 0) - 18.52) < 0.001,
+    `${live.body?.data?.route?.points?.[0]?.lat}`);
+
+  const jump = await api(`/tracking/orders/${orderId}/position`, {
+    method: 'POST',
+    token: driver.token,
+    body: { lat: 28.6139, lng: 77.209 },
+  });
+  check('a jump to another city seconds later is rejected', jump.status === 422, `HTTP ${jump.status}`);
+
+  const strangerTracking = await api(`/tracking/orders/${orderId}`, { token: otherCustomer.token });
+  check('another customer cannot see the driver', strangerTracking.status === 403,
+    `HTTP ${strangerTracking.status}`);
+
+  const restaurantTracking = await api(`/tracking/orders/${orderId}`, { token: owner.token });
+  check('the restaurant that cooked it can see the delivery', restaurantTracking.status === 200,
+    `HTTP ${restaurantTracking.status}`);
+
+  const simulateOverGps = await api(`/tracking/orders/${orderId}/simulate`, {
+    method: 'POST',
+    token: driver.token,
+    body: { enabled: true },
+  });
+  check('a simulation cannot take over while real GPS is live', simulateOverGps.status === 409,
+    `HTTP ${simulateOverGps.status}`);
+
+
   await advance('delivered', driver.token, 'driver');
+
+  const contactAfter = await api(`/orders/${orderId}/driver`, { token: customer.token });
+  check('driver details stop being shared once delivered', contactAfter.status === 409,
+    `HTTP ${contactAfter.status}`);
 
   const afterDelivery = await api(`/tracking/orders/${orderId}`, { token: customer.token });
   check('a delivered order reports no driver position', afterDelivery.body?.data?.driver === null,
@@ -553,6 +626,60 @@ async function main() {
   const afterLogout = await api('/auth/refresh', { method: 'POST', body: { token: refreshToken } });
   check('the refresh token is revoked by logout', afterLogout.status === 401,
     `HTTP ${afterLogout.status}`);
+
+  // ─── password reset: user-service + postgres (migration 002) + SMTP ───
+  console.log('\nPassword reset');
+  const forgetful = await register('customer', 'forgetful');
+  const forgetfulSession = await api('/auth/login', {
+    method: 'POST',
+    body: { email: forgetful.email, password: PASSWORD },
+  });
+
+  const forgot = await api('/auth/forgot-password', { method: 'POST', body: { email: forgetful.email } });
+  const forgotUnknown = await api('/auth/forgot-password', {
+    method: 'POST',
+    body: { email: `nobody-${RUN}@quickbite.test` },
+  });
+  check('a reset can be requested', forgot.status === 200, `HTTP ${forgot.status}`);
+  check('an unknown email gets the identical answer',
+    forgotUnknown.status === forgot.status && forgotUnknown.body?.message === forgot.body?.message);
+
+  const email = await latestEmailTo(forgetful.email);
+  const resetToken = email?.Text?.match(/reset-password#token=([A-Za-z0-9_-]+)/)?.[1];
+  check('the reset email arrives with a link', !!resetToken,
+    email ? email.Subject : `nothing in Mailpit at ${MAILPIT}`);
+
+  const NEW_PASSWORD = 'Reset-Smoke-456!';
+  const reset = await api('/auth/reset-password', {
+    method: 'POST',
+    body: { token: resetToken ?? 'x'.repeat(43), password: NEW_PASSWORD },
+  });
+  check('the link sets a new password', reset.status === 200, `HTTP ${reset.status}`);
+
+  const reused = await api('/auth/reset-password', {
+    method: 'POST',
+    body: { token: resetToken ?? 'x'.repeat(43), password: 'Another-Pass-789!' },
+  });
+  check('the same link cannot be used twice', reused.status === 400, `HTTP ${reused.status}`);
+
+  const oldPassword = await api('/auth/login', {
+    method: 'POST',
+    body: { email: forgetful.email, password: PASSWORD },
+  });
+  check('the old password stops working', oldPassword.status === 401, `HTTP ${oldPassword.status}`);
+
+  const newPassword = await api('/auth/login', {
+    method: 'POST',
+    body: { email: forgetful.email, password: NEW_PASSWORD },
+  });
+  check('the new password logs in', newPassword.status === 200, `HTTP ${newPassword.status}`);
+
+  const staleRefresh = await api('/auth/refresh', {
+    method: 'POST',
+    body: { token: forgetfulSession.body?.data?.refreshToken },
+  });
+  check('sessions from before the reset are signed out', staleRefresh.status === 401,
+    `HTTP ${staleRefresh.status}`);
 
   // ─── cleanup ───
   // Run against a dev stack this would otherwise leave a stray restaurant in

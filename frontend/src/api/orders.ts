@@ -1,5 +1,5 @@
 import { apiFetch } from './client';
-import { Address, OrderStatus, PaymentMethod } from '@quickbite/shared';
+import { Address, DriverContact, OrderStatus, PaymentMethod } from '@quickbite/shared';
 import { Order, Paginated } from '../types';
 
 export interface PlaceOrderInput {
@@ -36,6 +36,11 @@ export function getAvailableOrders(page = 1, limit = 20): Promise<Paginated<Orde
 
 export function getOrder(id: string): Promise<Order> {
   return apiFetch(`/orders/${id}`);
+}
+
+/** Only for the customer, and only while the order is picked up. */
+export function getOrderDriver(id: string): Promise<DriverContact> {
+  return apiFetch(`/orders/${id}/driver`);
 }
 
 export function updateOrderStatus(id: string, status: OrderStatus): Promise<null> {

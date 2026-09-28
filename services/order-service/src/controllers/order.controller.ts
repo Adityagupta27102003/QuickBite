@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { query, getClient } from '../config/db';
 import { publishEvent } from '../config/kafka';
 import { getRestaurant, getMenuItems } from '../utils/restaurantClient';
+import { getUserContact } from '../utils/userClient';
 import { getAllowedRoles } from '../utils/stateMachine';
 import {
   successResponse,
@@ -378,6 +379,44 @@ export async function getOrder(req: AuthRequest, res: Response) {
     return res.json(successResponse(order));
   } catch (err) {
     console.error('getOrder error:', err);
+    return res.status(500).json(errorResponse('Internal server error'));
+  }
+}
+
+/**
+ * The name and phone of the driver carrying an order, for the customer who
+ * placed it.
+ *
+ * Narrower than who may read the order: the restaurant and the driver can see
+ * the order, but only the customer is waiting at the door. And only while the
+ * food is on its way - once it is delivered or cancelled there is no reason
+ * left to call, so a driver's number is not a permanent part of anyone's
+ * order history.
+ */
+export async function getOrderDriver(req: AuthRequest, res: Response) {
+  try {
+    const orders = await query<Pick<OrderRow, 'user_id' | 'status' | 'driver_id'>>(
+      'SELECT user_id, status, driver_id FROM orders WHERE id = $1',
+      [req.params.id]
+    );
+    if (orders.length === 0) return res.status(404).json(errorResponse('Order not found'));
+    const order = orders[0];
+
+    if (req.user!.role !== UserRole.CUSTOMER || order.user_id !== req.user!.userId) {
+      return res.status(403).json(errorResponse('You do not have access to this order'));
+    }
+    if (order.status !== OrderStatus.PICKED_UP || !order.driver_id) {
+      return res
+        .status(409)
+        .json(errorResponse('Driver details are shared only while your order is on its way'));
+    }
+
+    const contact = await getUserContact(order.driver_id);
+    if (!contact) return res.status(502).json(errorResponse('Could not load the driver details'));
+
+    return res.json(successResponse(contact));
+  } catch (err) {
+    console.error('getOrderDriver error:', err);
     return res.status(500).json(errorResponse('Internal server error'));
   }
 }

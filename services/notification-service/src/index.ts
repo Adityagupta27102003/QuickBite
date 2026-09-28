@@ -6,6 +6,7 @@ import routes from './routes';
 import redis from './config/redis';
 import { startConsumer, isConsumerConnected } from './config/kafka';
 import { attachWebSocketServer } from './ws/socketServer';
+import { retryForever } from '@quickbite/shared';
 
 const app = express();
 const PORT = process.env.PORT || 3004;
@@ -35,6 +36,6 @@ const server = app.listen(PORT, () => {
 });
 
 attachWebSocketServer(server);
-startConsumer().catch((err) => console.error('Kafka consumer connection error:', err));
+retryForever('Kafka consumer', startConsumer);
 
 export default app;

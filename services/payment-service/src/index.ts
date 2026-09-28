@@ -2,10 +2,10 @@ import './config/env';
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
-import { KAFKA_TOPICS } from '@quickbite/shared';
+import { KAFKA_TOPICS, retryForever, runMigrations } from '@quickbite/shared';
 import routes from './routes';
 import pool from './config/db';
-import { ensureSchema } from './config/schema';
+import { migrations } from './migrations';
 import { connectProducer, isKafkaReady, startConsumer } from './config/kafka';
 import { handleOrderCancelled, handleOrderDelivered, handleOrderPlaced } from './events/handlers';
 import { startExpirySweeper } from './jobs/expirySweeper';
@@ -35,27 +35,27 @@ app.get('/health', async (_req, res) => {
 
 // ─── Start ────────────────────────────────────────────────────────
 async function start() {
-  // Without its table the service cannot do anything useful, so a schema
+  // Without its table the service cannot do anything useful, so a migration
   // failure stops startup rather than serving 500s.
-  await ensureSchema();
-  console.log('✅ payments schema ready');
+  const applied = await runMigrations(pool, migrations);
+  console.log(`✅ Schema up to date${applied.length ? ` (applied ${applied.join(', ')})` : ''}`);
 
   app.listen(PORT, () => {
     console.log(`🚀 Payment Service running on port ${PORT}`);
   });
 
-  try {
+  startExpirySweeper();
+
+  // Not awaited: the API answers while the broker is still coming up, and the
+  // health check reports Kafka as down until this completes.
+  retryForever('Kafka connection', async () => {
     await connectProducer();
     await startConsumer({
       [KAFKA_TOPICS.ORDER_PLACED]: handleOrderPlaced,
       [KAFKA_TOPICS.ORDER_DELIVERED]: handleOrderDelivered,
       [KAFKA_TOPICS.ORDER_CANCELLED]: handleOrderCancelled,
     });
-  } catch (err) {
-    console.error('Kafka connection error:', err);
-  }
-
-  startExpirySweeper();
+  });
 }
 
 start().catch((err) => {

@@ -8,7 +8,7 @@ import mongoose from './config/db';
 import redis from './config/redis';
 import { UPLOADS_DIR } from './config/uploads';
 import { startConsumer, isConsumerConnected } from './config/kafka';
-import { errorResponse } from '@quickbite/shared';
+import { errorResponse, retryForever } from '@quickbite/shared';
 
 const app = express();
 const PORT = process.env.PORT || 3002;
@@ -48,7 +48,7 @@ connectDB().then(() => {
   app.listen(PORT, () => {
     console.log(`🚀 Restaurant Service running on port ${PORT}`);
   });
-  startConsumer().catch((err) => console.error('Kafka consumer connection error:', err));
+  retryForever('Kafka consumer', startConsumer);
 });
 
 export default app;

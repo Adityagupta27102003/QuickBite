@@ -1,19 +1,16 @@
-import pool from './db';
-import { PaymentRecordStatus } from '@quickbite/shared';
+import { Migration } from '@quickbite/shared';
 
 /**
- * payment-service owns its table and creates it at boot. The DDL is idempotent,
- * so it is safe on every start and needs no separate step when the database
- * volume already exists - which is also why it lives here rather than in
- * infra/postgres/init.sql, which Postgres only runs against an empty volume.
+ * The payments table as src/config/schema.ts used to create it at every boot.
+ * Idempotent, so databases that already have it only record the baseline.
+ *
+ * The status list is written out rather than derived from PaymentRecordStatus:
+ * a migration has to mean the same thing forever, and adding a status later is
+ * a new migration that alters the constraint.
  */
-
-const STATUSES = Object.values(PaymentRecordStatus)
-  .map((s) => `'${s}'`)
-  .join(', ');
-
-export async function ensureSchema(): Promise<void> {
-  await pool.query(`
+export const initialSchema: Migration = {
+  id: '001_initial_schema',
+  sql: `
     CREATE TABLE IF NOT EXISTS payments (
       id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       -- One payment per order; also what makes order.placed redelivery harmless.
@@ -23,7 +20,9 @@ export async function ensureSchema(): Promise<void> {
       amount          NUMERIC(10, 2) NOT NULL CHECK (amount >= 0),
       currency        CHAR(3) NOT NULL DEFAULT 'INR',
       method          VARCHAR(10) NOT NULL CHECK (method IN ('cod', 'card', 'upi')),
-      status          VARCHAR(20) NOT NULL CHECK (status IN (${STATUSES})),
+      status          VARCHAR(20) NOT NULL CHECK (status IN (
+                        'awaiting_payment', 'processing', 'captured', 'failed',
+                        'expired', 'refunded', 'cod_pending', 'cancelled')),
       provider        VARCHAR(20) NOT NULL DEFAULT 'simulated',
       provider_ref    VARCHAR(64),
       refund_ref      VARCHAR(64),
@@ -48,5 +47,5 @@ export async function ensureSchema(): Promise<void> {
 
     CREATE INDEX IF NOT EXISTS idx_payments_processing
       ON payments (updated_at) WHERE status = 'processing';
-  `);
-}
+  `,
+};

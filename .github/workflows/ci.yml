@@ -97,7 +97,7 @@ jobs:
   e2e:
     name: End-to-end smoke test
     runs-on: ubuntu-latest
-    # Thirteen containers including Kafka and Zookeeper; the stack takes a while
+    # Fourteen containers including Kafka and Mailpit; the stack takes a while
     # to become healthy on a cold runner.
     timeout-minutes: 25
     needs: [verify]

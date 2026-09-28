@@ -68,8 +68,9 @@ tracking   ──Kafka─►  notification  delivery.location → relayed to the
 | PostgreSQL | 5432 (host port: `POSTGRES_HOST_PORT`) | Relational data (users, orders, payments) |
 | MongoDB | 27017 | Flexible schema (restaurants, menus) |
 | Redis | 6379 | Caching, sessions, notifications |
-| Kafka | 9092 | Event streaming between services |
+| Kafka | 9092 | Event streaming between services (KRaft mode, no Zookeeper) |
 | Kafka UI | 8080 | Monitor Kafka topics |
+| Mailpit | 8025 | Catches outgoing email in development (password reset links) |
 
 ## Getting Started
 
@@ -107,17 +108,42 @@ If those differ between services, tokens will not verify and every request 401s.
 ```bash
 npm run dev
 ```
-This brings up all infrastructure (Postgres, MongoDB, Redis, Kafka, Zookeeper, Kafka UI) and all 6 services + the frontend. Visit http://localhost:8081.
+This brings up all infrastructure (Postgres, MongoDB, Redis, Kafka, Kafka UI, Mailpit) and all 7 services + the frontend. Visit http://localhost:8081.
+
+Kafka runs in KRaft mode, so there is no Zookeeper and no stale broker registration to clear after a hard shutdown. Services that start before the broker is ready keep retrying (with backoff, logged) rather than giving up, so a cold start of Docker Desktop settles on its own; until then, a service's `/health` reports Kafka as not connected.
 
 ### 4. Or run services locally with hot reload
 ```bash
-docker compose up -d postgres mongodb redis zookeeper kafka
+docker compose up -d postgres mongodb redis kafka mailpit
 npm run dev:services      # api-gateway, user, restaurant, order, notification, payment, tracking
 npm run dev --workspace=frontend   # Vite dev server at http://localhost:5173
 ```
 
 ### Roles
-Sign up picks a role: **Customer** (browse/order), **Restaurant Owner** (manage restaurants/menus, fulfill orders), or **Driver** (pick up/deliver ready orders). A user's role determines what the frontend shows and what the backend authorizes them to do.
+Sign up picks a role: **Customer** (browse/order), **Restaurant Owner** (manage restaurants/menus, fulfill orders), or **Driver** (pick up/deliver ready orders). A user's role determines what the frontend shows and what the backend authorizes them to do. Drivers must give a mobile number, because the customer is shown it during delivery.
+
+### Forgotten passwords
+"Forgot password?" on the login page emails a reset link. In Docker the email goes to **Mailpit** — open http://localhost:8025 to read it. For real delivery, set `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASSWORD`/`MAIL_FROM` in `.env`, and `APP_BASE_URL` to the public frontend URL the link should point at. With `SMTP_HOST` blank, a host-run user-service prints the link to its console instead (never in production).
+
+- The answer is identical whether or not the email has an account, and the email is sent without waiting on SMTP, so the endpoint cannot be used to find out who is registered. One email per address per minute.
+- The token is 256 random bits, lives in the URL **fragment** (never sent to any server, so never in access logs), and only its SHA-256 is stored.
+- A link works once, for 30 minutes; requesting another replaces it. Using it revokes the account's refresh token, so other sessions end when their current access token expires.
+- Known limit: access tokens are stateless JWTs (`JWT_EXPIRES_IN`, 7 days by default), so one already issued keeps working until it expires. Shortening that lifetime is the lever if this matters.
+
+### Database migrations
+Postgres runs `infra/postgres/init.sql` only on an **empty** volume, so it now does nothing but create the three databases. Tables belong to each service, in `services/<name>/src/migrations/`, and every Postgres-backed service (user, order, payment) applies whatever its database has not seen yet **at every boot**, recorded in a `schema_migrations` table and serialised with an advisory lock. A schema change therefore reaches databases that already hold data — no more hand-run `ALTER TABLE`.
+
+To change a schema, add a file and append it to that service's `migrations/index.ts`:
+
+```ts
+// services/order-service/src/migrations/002_order_eta.ts
+export const orderEta: Migration = {
+  id: '002_order_eta',
+  sql: `ALTER TABLE orders ADD COLUMN estimated_delivery_at TIMESTAMPTZ;`,
+};
+```
+
+Never edit or reorder a migration that has shipped — databases that ran it will not run it again. Each runs in its own transaction with its record, so a failure leaves nothing half-applied and stops the service from starting (the log names the migration). MongoDB (restaurant-service) has no equivalent step: collections are schemaless, and the Mongoose models are the schema.
 
 ## Kafka Topics (Event Flow)
 
@@ -222,6 +248,13 @@ matters while the food is in transit and not afterwards, and nobody should be
 able to reconstruct where a driver went last Tuesday. The TTL is also the
 cleanup; `order.delivered` and `order.cancelled` clear the keys immediately.
 
+The driver's **name and mobile number** follow a narrower rule: only the customer
+who placed the order, and only while it is `picked_up` (`GET /orders/:id/driver`).
+The restaurant can see the delivery but not the number, and once the order is
+delivered or cancelled the number stops being shown. order-service decides and
+then fetches the contact from user-service's `/internal/users/:id/contact`,
+which the gateway never routes and which requires `INTERNAL_API_TOKEN`.
+
 Drivers share location explicitly, per delivery, from a toggle on their
 deliveries page — it is never started for them, and the panel says who can see it
 and for how long.
@@ -305,7 +338,7 @@ address has no pin of its own, and a second copy would drift from this one.
 ## Tests
 
 ```bash
-npm test                   # 726 unit tests across the services and the frontend
+npm test                   # 792 unit tests across the services and the frontend
 npm run test:watch
 npm run test:coverage      # enforces per-module thresholds, not a global percentage
 npm run typecheck          # every workspace plus the test suites
@@ -324,7 +357,7 @@ drives one real order through every service against a running stack:
 
 ```bash
 npm run dev                          # or docker compose up -d
-node scripts/smoke-test.js           # 75 checks, including payments, live tracking and the Kafka rating path
+node scripts/smoke-test.js           # 92 checks, including payments, live tracking, password reset and the Kafka rating path
 ```
 
 CI (`.github/workflows/ci.yml`) runs typecheck and unit tests, builds all eight

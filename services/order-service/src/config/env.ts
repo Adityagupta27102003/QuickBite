@@ -16,7 +16,7 @@ import { assertSecrets, secretFingerprint } from '@quickbite/shared';
 config();
 config({ path: path.join(__dirname, '../../../../.env') });
 
-assertSecrets(['JWT_SECRET']);
+assertSecrets(['JWT_SECRET', 'INTERNAL_API_TOKEN']);
 
 // Tokens are minted by user-service and verified everywhere else, so every
 // service must share one JWT_SECRET. Logging a short fingerprint makes a

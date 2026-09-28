@@ -34,6 +34,7 @@ const values = {
   REDIS_PASSWORD: password(),
   JWT_SECRET: secret(),
   JWT_REFRESH_SECRET: secret(),
+  INTERNAL_API_TOKEN: secret(),
 };
 
 const args = process.argv.slice(2);

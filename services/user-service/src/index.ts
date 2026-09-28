@@ -2,9 +2,11 @@ import './config/env';
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
-import routes from './routes';
+import routes, { internalRouter } from './routes';
 import pool from './config/db';
 import redis from './config/redis';
+import { runMigrations } from '@quickbite/shared';
+import { migrations } from './migrations';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -16,6 +18,7 @@ app.use(express.json());
 
 // ─── Routes ───────────────────────────────────────────────────────
 app.use('/api/v1', routes);
+app.use('/internal', internalRouter);
 
 // ─── Health Check ─────────────────────────────────────────────────
 app.get('/health', async (_req, res) => {
@@ -29,8 +32,18 @@ app.get('/health', async (_req, res) => {
 });
 
 // ─── Start ────────────────────────────────────────────────────────
-app.listen(PORT, () => {
-  console.log(`🚀 User Service running on port ${PORT}`);
+async function start() {
+  const applied = await runMigrations(pool, migrations);
+  console.log(`✅ Schema up to date${applied.length ? ` (applied ${applied.join(', ')})` : ''}`);
+
+  app.listen(PORT, () => {
+    console.log(`🚀 User Service running on port ${PORT}`);
+  });
+}
+
+start().catch((err) => {
+  console.error('User service failed to start:', err);
+  process.exit(1);
 });
 
 export default app;

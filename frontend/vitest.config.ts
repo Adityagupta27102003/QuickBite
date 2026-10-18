@@ -15,6 +15,13 @@ export default mergeConfig(
       globals: true,
       setupFiles: ['./test/setup.ts'],
       include: ['test/**/*.test.{ts,tsx}'],
+      // frontend/.env is gitignored, so on CI or a fresh clone these are
+      // undefined and api/client.ts throws at import. Tests must not depend on
+      // a developer's local env file.
+      env: {
+        VITE_API_BASE_URL: 'http://localhost:3000/api/v1',
+        VITE_WS_URL: 'ws://localhost:3000/ws',
+      },
     },
   })
 );

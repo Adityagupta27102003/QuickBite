@@ -11,6 +11,16 @@ import { errorResponse } from '@quickbite/shared';
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Behind a reverse proxy every request arrives from the proxy's address, so the
+// rate limiter would count all visitors as one client and lock everyone out
+// together. TRUST_PROXY is the number of proxy hops in front of the gateway
+// (1 for the Caddy in docker-compose.prod.yml); unset means none, which keeps a
+// directly-exposed gateway from trusting a client-forged X-Forwarded-For.
+const trustedHops = Number(process.env.TRUST_PROXY);
+if (Number.isInteger(trustedHops) && trustedHops > 0) {
+  app.set('trust proxy', trustedHops);
+}
+
 // ─── Service URLs ─────────────────────────────────────────────────
 const SERVICES = {
   user: process.env.USER_SERVICE_URL || 'http://localhost:3001',

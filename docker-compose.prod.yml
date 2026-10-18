@@ -1,0 +1,88 @@
+# Production overrides, layered on top of docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# scripts/deploy/deploy.sh runs exactly that. Compared to local dev:
+#   - Caddy is the only thing listening publicly (80/443, automatic HTTPS).
+#   - No datastore or service port is published to the host. They talk over the
+#     compose network only, so Postgres/Mongo/Redis/Kafka are not on the internet.
+#   - The frontend is built against https://$DOMAIN instead of localhost.
+#   - Kafka UI is off (start it with --profile debug when you need it).
+#   - Mailpit's inbox is bound to the server's loopback, reachable only through
+#     an SSH tunnel: ssh -L 8025:localhost:8025 <server>
+#
+# `!reset` and `!override` need Docker Compose 2.24.4 or newer.
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: quickbite-caddy
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env to the public hostname, e.g. quickbite.duckdns.org}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates live here; losing them means re-issuing, and Let's Encrypt
+      # rate-limits that, so keep the volume.
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+      - api-gateway
+    <<: *restart
+
+  postgres:
+    ports: !reset []
+    <<: *restart
+  mongodb:
+    ports: !reset []
+    <<: *restart
+  redis:
+    ports: !reset []
+    <<: *restart
+  kafka:
+    ports: !reset []
+    <<: *restart
+
+  kafka-ui:
+    profiles: ["debug"]
+
+  mailpit:
+    ports: !override
+      - "127.0.0.1:8025:8025"
+
+  api-gateway:
+    ports: !reset []
+    environment:
+      TRUST_PROXY: 1
+  user-service:
+    ports: !reset []
+    environment:
+      APP_BASE_URL: https://${DOMAIN}
+  restaurant-service:
+    ports: !reset []
+  order-service:
+    ports: !reset []
+  notification-service:
+    ports: !reset []
+  payment-service:
+    ports: !reset []
+  tracking-service:
+    ports: !reset []
+
+  frontend:
+    ports: !reset []
+    build:
+      args:
+        VITE_API_BASE_URL: https://${DOMAIN}/api/v1
+        VITE_WS_URL: wss://${DOMAIN}/ws
+
+volumes:
+  caddy_data:
+  caddy_config:

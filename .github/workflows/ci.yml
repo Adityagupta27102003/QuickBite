@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
@@ -68,6 +68,10 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      # Each image build resolves the whole dependency tree from Maven Central,
+      # which answers 429 when too many arrive from one runner pool at once.
+      # Retries with backoff live in .mvn/maven.config; this keeps the burst down.
+      max-parallel: 3
       matrix:
         service:
           - api-gateway

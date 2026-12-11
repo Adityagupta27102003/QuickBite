@@ -53,8 +53,8 @@ ETA is that distance (times a road-winding factor) over an assumed city speed:
 | `TRACKING_POSITION_TTL_SECONDS` | 900 | How long a position survives at all |
 
 The route is labelled `straight-line` all the way to a note under the map, so
-nobody reads a ruler as a road. To plug in real routing, replace `buildRoute` in
-`services/tracking-service/src/routing/straightLineRouter.ts` with a call to
+nobody reads a ruler as a road. To plug in real routing, replace
+`Router.buildRoute` in `services/tracking-service/src/main/java/com/quickbite/tracking/trip/Router.java` with a call to
 OSRM, Mapbox Directions or Google Directions — nothing else in the service talks
 to a router, the same single-file seam payments use for the gateway.
 

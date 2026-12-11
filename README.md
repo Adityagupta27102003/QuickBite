@@ -2,11 +2,11 @@
 
 [![CI](https://github.com/Adityagupta27102003/QuickBite/actions/workflows/ci.yml/badge.svg)](https://github.com/Adityagupta27102003/QuickBite/actions/workflows/ci.yml)
 
-A food delivery platform built as **7 Node.js microservices** and a **React** frontend, talking over **REST, Kafka and WebSockets**. Customers order, restaurants cook, drivers deliver, and the customer watches the courier move on a live map.
+A food delivery platform built as **7 Java / Spring Boot microservices** and a **React** frontend, talking over **REST, Kafka and WebSockets**. Customers order, restaurants cook, drivers deliver, and the customer watches the courier move on a live map.
 
 It covers what a real delivery app has to get right: an order state machine shared across three roles, payments that can't double-charge, event-driven services that survive restarts, and live location data that is visible only to the people who should see it.
 
-**Stack:** React 18 · TypeScript · Node.js / Express · PostgreSQL · MongoDB · Redis · Kafka (KRaft) · WebSockets · Docker Compose · Vitest · GitHub Actions
+**Stack:** Java 21 · Spring Boot 3 · Spring Cloud Gateway · React 18 · TypeScript · PostgreSQL · MongoDB · Redis · Kafka (KRaft) · WebSockets · Docker Compose · JUnit 5 · Vitest · GitHub Actions
 
 ![Live delivery tracking](docs/screenshots/tracking.png)
 
@@ -82,13 +82,32 @@ The full list of topics and calls between services is in [docs/events.md](docs/e
 
 **A real production bug: rate limiting starved the app.** The gateway's rate limit originally covered image requests too. Once demo data meant one page load needed dozens of images, the budget ran out, and every request returned 429. That looked like "images missing" and "order stuck on Pending", even though the backend data was correct. The fix scoped the limiter to the API only, with a separate budget for map polling.
 
-**Restarts heal themselves.** Kafka runs in KRaft mode (no Zookeeper) with a persistent volume, and services retry their Kafka connection forever with backoff. A cold start where services come up before the broker recovers without anyone stepping in. Schema migrations run at boot under a Postgres advisory lock, so two copies of a service can't apply one twice.
+**Restarts heal themselves.** Kafka runs in KRaft mode (no Zookeeper) with a persistent volume, and Spring Kafka keeps reconnecting until the broker is back. A service only reports healthy once its consumer has actually been assigned partitions, so nothing is routed to it while it would still miss events. Schema migrations run at boot under a Postgres advisory lock, so two copies of a service can't apply one twice.
 
 **Secrets fail closed.** Every service refuses to boot on a missing, short or example secret, and logs a fingerprint of the shared JWT secret, so a mismatch between services shows up in the logs instead of as mysterious 401s.
 
+## How the services are built
+
+| Concern | How |
+|---|---|
+| HTTP APIs | Spring Boot 3.3 on Java 21, Spring MVC (`@RestController`), Bean Validation |
+| Gateway | Spring Cloud Gateway (reactive): routes, CORS, rate limits with `RateLimit-*` headers, WebSocket relay |
+| Auth | Spring Security with a stateless JWT filter (jjwt); role rules per route; a service-to-service token for internal endpoints |
+| Postgres | `JdbcTemplate` with hand-written SQL and conditional updates for every race; HikariCP; migrations applied at boot under an advisory lock |
+| MongoDB | Spring Data MongoDB, with the native driver for queries; a rating is folded in by one atomic pipeline update, so concurrent reviews never lose one |
+| Redis | Spring Data Redis: cache, live positions with a TTL, notification history |
+| Kafka | Spring Kafka: JSON events, idempotent consumers, health tied to partition assignment |
+| WebSockets | Spring WebSocket, authenticated with the same JWT; closes with `4001` on a bad token |
+| Hardening | helmet-equivalent security headers on every response, JSON body caps (100kb, 10kb for payments, 4kb for GPS pings), secrets that fail closed |
+| Shared code | `packages/shared-java`: JWT, secrets, migrations, geo maths, Kafka wiring, the `{ success, data, error }` envelope and validation messages |
+
+Every service is a multi-stage Docker build (Maven on Temurin 21, then a JRE-only Alpine image running as a non-root user).
+
+**Ported from Node.js without changing the API.** QuickBite started as Express/TypeScript services. The Java rewrite was checked against the original by replaying the same scripted requests at both versions and diffing every status code and response body, about 290 requests across the six services, until they matched. That includes validation messages, number formatting (prices serialize exactly as JavaScript printed them) and floating-point route geometry. The React frontend did not change.
+
 ## Getting started
 
-Needs **Docker** and **Node.js 20+**.
+Needs **Docker** and **Node.js 20+** (for the frontend tooling and helper scripts). The Java services build inside Docker, so a local **JDK 21 + Maven 3.9** is only needed to run the Java tests or a service outside Docker.
 
 ```bash
 git clone https://github.com/Adityagupta27102003/QuickBite.git
@@ -116,29 +135,32 @@ Then open **http://localhost:8081** and sign up as a customer, restaurant owner 
 ## Testing
 
 ```bash
-npm test                    # 792 unit tests: services, shared package and frontend
-npm run typecheck           # every workspace plus the test suites
+mvn test                    # JUnit tests for the services and packages/shared-java
+npm test                    # Vitest: frontend and the shared TypeScript package
+npm run typecheck           # frontend, shared package and their test suites
 node scripts/smoke-test.js  # 92 end-to-end checks against the running stack
 ```
 
-Unit tests cover the logic that is expensive to get wrong: every order state transition for every role, server-side pricing, payment races and refunds, who may see a courier, and secret validation. The smoke test pushes real orders through every service, through Kafka and back.
+The JUnit tests cover the logic that is expensive to get wrong without needing a database: every order state transition for every role, the payment gateway's test-card guard, Luhn and expiry checks, route and ETA maths, JWT handling, secret validation, request hardening and rate limiting. The smoke test covers the rest end to end: it registers users, pushes real orders through every service, through Kafka and back, takes payments and refunds, and checks who may see a courier.
 
-**CI** runs on every push: typecheck, unit tests with coverage thresholds, a build of all 8 Docker images, then the whole stack is started and the smoke test runs against it.
+**CI** runs on every push: `mvn verify` for the services, typecheck and frontend unit tests with coverage thresholds, a build of all 8 Docker images, then the whole stack is started and the smoke test runs against it.
 
 ## Project structure
 
 ```
 services/
-  api-gateway/            Express proxy, rate limits, WebSocket relay
+  api-gateway/            Spring Cloud Gateway: routing, rate limits, WebSocket relay
   user-service/           Auth (JWT + refresh), profiles, addresses, password reset
   restaurant-service/     Restaurants, menus, image uploads, ratings
   order-service/          Checkout, order state machine, driver assignment, reviews
   payment-service/        Payments, refunds, expiry sweeper (simulated gateway)
   tracking-service/       Live positions, routes, ETAs, simulated courier
   notification-service/   Kafka consumer -> Redis history + WebSocket push
-packages/shared/          Types, Kafka topics, geo helpers, migrations, retry
+packages/shared-java/     Service library: JWT, secrets, migrations, geo, Kafka, error envelope
+packages/shared/          TypeScript types and geo helpers used by the frontend
 frontend/                 React + TypeScript + Tailwind
 scripts/                  Secrets, demo data, smoke test
+pom.xml                   Maven reactor for shared-java and every service
 docker-compose.yml        Local stack; docker-compose.prod.yml adds HTTPS via Caddy
 ```
 
@@ -149,9 +171,11 @@ docker-compose.yml        Local stack; docker-compose.prod.yml adds HTTPS via Ca
 - [docs/live-tracking.md](docs/live-tracking.md): tracking, privacy rules and ETAs
 - [docs/delivery-city.md](docs/delivery-city.md): how browsing is scoped to a city
 - [docs/development.md](docs/development.md): secrets, migrations, hot reload, test details
+- [docs/deployment.md](docs/deployment.md): running it on a server with HTTPS, redeploys and backups
 
 ## Known limitations
 
-- Payments use a simulated gateway that behaves like a provider's test mode. A real provider plugs into one file, `services/payment-service/src/gateway/simulatedGateway.ts`.
-- Routes and ETAs are straight-line estimates, labelled as such. Real routing (OSRM, Mapbox) plugs into `straightLineRouter.ts`.
+- Payments use a simulated gateway that behaves like a provider's test mode. A real provider plugs into one file, `services/payment-service/src/main/java/com/quickbite/payment/gateway/SimulatedGateway.java`.
+- Routes and ETAs are straight-line estimates, labelled as such. Real routing (OSRM, Mapbox) plugs into `Router.java` in tracking-service.
 - Access tokens are stateless JWTs, so one already issued stays valid until it expires, even after a password reset.
+- Request handlers that talk to Postgres and MongoDB are covered by the end-to-end smoke test rather than by per-service integration tests (e.g. Testcontainers).

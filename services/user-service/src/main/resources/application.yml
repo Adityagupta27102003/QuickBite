@@ -1,0 +1,27 @@
+server:
+  port: ${PORT:3001}
+  shutdown: graceful
+
+spring:
+  application:
+    name: user-service
+  main:
+    banner-mode: off
+  data:
+    redis:
+      url: ${REDIS_URL:redis://localhost:6379}
+  jackson:
+    # zod rejected "123" for a number and 123 for a string; so does this.
+    mapper:
+      allow-coercion-of-scalars: false
+  autoconfigure:
+    # The mail sender is built in code, only when SMTP_HOST is set.
+    exclude:
+      - org.springframework.boot.autoconfigure.mail.MailSenderAutoConfiguration
+      # Authentication is the JWT filter; there is no username/password store.
+      - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+
+logging:
+  level:
+    root: INFO
+    org.springframework.security: WARN

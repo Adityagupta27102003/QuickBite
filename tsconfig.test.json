@@ -1,23 +1,28 @@
 {
-  "//": "Typechecks the test suites. The per-workspace tsconfigs deliberately cover src/ only, because `tsc` there also emits dist/ and test files must not ship in a service image. This config never emits, so it can reach across workspaces.",
+  "//": "Typechecks the TypeScript test suites (shared package and frontend). The per-workspace tsconfigs cover src/ only; this config never emits, so it can reach across workspaces. The backend services are Java and are tested with mvn test.",
   "compilerOptions": {
     "target": "ES2022",
     "module": "esnext",
     "moduleResolution": "bundler",
-    "lib": ["ES2022", "DOM"],
+    "lib": [
+      "ES2022",
+      "DOM"
+    ],
     "jsx": "react-jsx",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "noEmit": true,
-    "types": ["vitest/globals", "node", "vite/client"]
+    "types": [
+      "vitest/globals",
+      "node",
+      "vite/client"
+    ]
   },
   "include": [
     "vitest.config.ts",
-    "test/**/*.ts",
     "packages/*/test/**/*.ts",
-    "services/*/test/**/*.ts",
     "frontend/test/**/*.ts",
     "frontend/test/**/*.tsx"
   ]

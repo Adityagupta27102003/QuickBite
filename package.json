@@ -2,24 +2,22 @@
   "name": "quickbite",
   "private": true,
   "workspaces": [
-    "packages/*",
-    "services/*",
+    "packages/shared",
     "frontend"
   ],
   "scripts": {
     "dev": "docker-compose up",
-    "dev:services": "concurrently \"npm run dev --workspace=services/api-gateway\" \"npm run dev --workspace=services/user-service\" \"npm run dev --workspace=services/restaurant-service\" \"npm run dev --workspace=services/order-service\" \"npm run dev --workspace=services/notification-service\" \"npm run dev --workspace=services/payment-service\" \"npm run dev --workspace=services/tracking-service\"",
-    "build": "npm run build --workspaces",
+    "build": "npm run build --workspaces && mvn -q -B package -DskipTests",
     "seed": "node scripts/seed-demo-data.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "typecheck": "npm run build --workspace=@quickbite/shared && npm run typecheck --workspaces --if-present && tsc -p tsconfig.test.json",
-    "secrets": "node scripts/generate-secrets.js"
+    "secrets": "node scripts/generate-secrets.js",
+    "test:java": "mvn -B test"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "^3.2.7",
-    "concurrently": "^8.2.2",
     "vitest": "^3.2.7"
   }
 }

@@ -17,7 +17,7 @@ picker offers **Use my current location** or a list of served cities.
 
 Served cities and their coordinates come from `GET /api/v1/restaurants/cities`.
 A new city appears automatically once it has a restaurant; add its coordinates to
-`packages/shared/src/geo.ts` for location detection to find it. They live in the
+`packages/shared/src/geo.ts` (and `Geo.java` in packages/shared-java) for location detection to find it. They live in the
 shared package because delivery tracking falls back to the same centres when an
-address has no pin of its own, and a second copy would drift from this one.
+address has no pin of its own, and the two copies (TypeScript for the browser, Java for the services) must be kept identical.
 

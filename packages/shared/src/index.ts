@@ -276,17 +276,6 @@ export interface JwtPayload {
   exp?: number;
 }
 
-// ─── Environment Validation ───────────────────────────────────────
-
-export {
-  EnvError,
-  MIN_SECRET_LENGTH,
-  requireEnv,
-  requireSecret,
-  secretFingerprint,
-  assertSecrets,
-} from './env';
-
 // ─── Geography ────────────────────────────────────────────────────
 
 export {
@@ -301,9 +290,3 @@ export {
 } from './geo';
 export type { LatLng } from './geo';
 
-// ─── Startup ──────────────────────────────────────────────────────
-
-export { retryForever } from './retry';
-export type { RetryOptions } from './retry';
-export { runMigrations, validateMigrations, MigrationError, MIGRATION_LOCK_KEY } from './migrate';
-export type { Migration, MigrationPool } from './migrate';

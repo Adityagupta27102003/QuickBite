@@ -35,6 +35,6 @@ What the payment flow guarantees, each covered by tests:
   Kafka redelivering a message changes nothing the second time.
 
 To plug in a real gateway, replace `charge` and `refund` in
-`services/payment-service/src/gateway/simulatedGateway.ts`; nothing else talks
+`services/payment-service/src/main/java/com/quickbite/payment/gateway/SimulatedGateway.java`; nothing else talks
 to the gateway.
 

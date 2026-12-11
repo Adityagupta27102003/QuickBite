@@ -14,10 +14,27 @@ concurrency:
 
 env:
   NODE_VERSION: '22'
+  JAVA_VERSION: '21'
 
 jobs:
+  java:
+    name: Java services - compile and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+
+      # One reactor build: packages/shared-java first, then every service.
+      - name: Build and test
+        run: mvn -B verify
+
   verify:
-    name: Typecheck and unit tests
+    name: Frontend and shared - typecheck and unit tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,9 +47,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # @quickbite/shared compiles to dist/ and every other workspace imports it
-      # from there, so it has to be built before anything can typecheck.
-      - name: Typecheck every workspace and the test suites
+      # @quickbite/shared compiles to dist/ and the frontend imports it from
+      # there, so it has to be built before anything can typecheck.
+      - name: Typecheck the frontend, the shared package and the test suites
         run: npm run typecheck
 
       - name: Unit tests
@@ -65,9 +82,9 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      # Every service builds from the repo root: the Dockerfiles need the
-      # workspace lockfile and the @quickbite/shared sources, which live outside
-      # the service directory.
+      # Every service builds from the repo root: the Dockerfiles need the Maven
+      # reactor pom and packages/shared-java, which live outside the service
+      # directory.
       - name: Build ${{ matrix.service }}
         uses: docker/build-push-action@v6
         with:
@@ -100,7 +117,7 @@ jobs:
     # Fourteen containers including Kafka and Mailpit; the stack takes a while
     # to become healthy on a cold runner.
     timeout-minutes: 25
-    needs: [verify]
+    needs: [java, verify]
     steps:
       - uses: actions/checkout@v4
 

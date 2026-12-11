@@ -1,0 +1,43 @@
+server:
+  port: ${PORT:3002}
+  shutdown: graceful
+
+spring:
+  application:
+    name: restaurant-service
+  main:
+    banner-mode: off
+  data:
+    mongodb:
+      uri: ${MONGODB_URI:mongodb://localhost:27017/restaurant_service_db}
+    redis:
+      url: ${REDIS_URL:redis://localhost:6379}
+  kafka:
+    bootstrap-servers: ${KAFKA_BROKERS:localhost:9092}
+    client-id: restaurant-service
+    consumer:
+      group-id: restaurant-service
+      # Like kafkajs fromBeginning: false - a new group starts at the end.
+      auto-offset-reset: latest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    listener:
+      # Start even while the broker is still coming up; /health says when ready.
+      missing-topics-fatal: false
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+
+logging:
+  level:
+    root: INFO
+    org.springframework.security: WARN
+    org.apache.kafka: WARN
+    org.mongodb.driver: WARN

@@ -1,0 +1,31 @@
+server:
+  port: ${PORT:3003}
+  shutdown: graceful
+
+spring:
+  application:
+    name: order-service
+  main:
+    banner-mode: off
+  kafka:
+    bootstrap-servers: ${KAFKA_BROKERS:localhost:9092}
+    client-id: order-service
+    consumer:
+      group-id: order-service
+      auto-offset-reset: latest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    listener:
+      missing-topics-fatal: false
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+
+logging:
+  level:
+    root: INFO
+    org.springframework.security: WARN
+    org.apache.kafka: WARN

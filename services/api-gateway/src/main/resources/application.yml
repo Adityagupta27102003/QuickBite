@@ -1,0 +1,73 @@
+server:
+  port: ${PORT:3000}
+  shutdown: graceful
+
+quickbite:
+  services:
+    user: ${USER_SERVICE_URL:http://localhost:3001}
+    restaurant: ${RESTAURANT_SERVICE_URL:http://localhost:3002}
+    order: ${ORDER_SERVICE_URL:http://localhost:3003}
+    notification: ${NOTIFICATION_SERVICE_URL:http://localhost:3004}
+    payment: ${PAYMENT_SERVICE_URL:http://localhost:3005}
+    tracking: ${TRACKING_SERVICE_URL:http://localhost:3006}
+
+spring:
+  application:
+    name: api-gateway
+  main:
+    banner-mode: off
+  cloud:
+    gateway:
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowed-origin-patterns: "*"
+            allowed-methods: "*"
+            allowed-headers: "*"
+            exposed-headers: RateLimit-Policy, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset
+      routes:
+        # Every HTTP route carries &cors: the services answer CORS themselves
+        # too, and one copy of each header is enough. Not on the socket route,
+        # whose headers are read-only once the connection has upgraded.
+        - id: user
+          uri: ${quickbite.services.user}
+          predicates: [ "Path=/api/v1/auth,/api/v1/auth/**,/api/v1/users,/api/v1/users/**" ]
+          filters: &cors
+            - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials Access-Control-Expose-Headers, RETAIN_FIRST
+            - DedupeResponseHeader=Vary, RETAIN_UNIQUE
+        - id: restaurant
+          uri: ${quickbite.services.restaurant}
+          predicates: [ "Path=/api/v1/restaurants,/api/v1/restaurants/**,/api/v1/menus,/api/v1/menus/**" ]
+          filters: *cors
+        - id: order
+          uri: ${quickbite.services.order}
+          predicates: [ "Path=/api/v1/orders,/api/v1/orders/**,/api/v1/reviews,/api/v1/reviews/**" ]
+          filters: *cors
+        - id: notification
+          uri: ${quickbite.services.notification}
+          predicates: [ "Path=/api/v1/notifications,/api/v1/notifications/**" ]
+          filters: *cors
+        - id: payment
+          uri: ${quickbite.services.payment}
+          predicates: [ "Path=/api/v1/payments,/api/v1/payments/**" ]
+          filters: *cors
+        - id: tracking
+          uri: ${quickbite.services.tracking}
+          predicates: [ "Path=/api/v1/tracking,/api/v1/tracking/**" ]
+          filters: *cors
+        # Images, not API calls: a single browse page can need dozens, so
+        # they share no budget with the API and are not rate limited.
+        - id: uploads
+          uri: ${quickbite.services.restaurant}
+          predicates: [ "Path=/uploads/**" ]
+          filters: *cors
+        # notification-service's socket. An http:// target is switched to
+        # ws:// for requests that ask to upgrade.
+        - id: websocket
+          uri: ${quickbite.services.notification}
+          predicates: [ "Path=/ws,/ws/**" ]
+
+logging:
+  level:
+    root: INFO
+    reactor.netty.http.server.AccessLog: INFO
